@@ -49,3 +49,24 @@ foreach([[] , ['status'=>'unresolved'], ['status'=>'unresolved','checked_at'=>gm
  ggCheck(str_contains($notice,'Unresolved name:')===(($metadata['status']??'')==='unresolved'&&!empty($metadata['checked_at'])),'Unresolved warning requires a completed check');
 }
 echo "PASS post-save identity and pending/completed taxonomy messages.\n";
+
+// Reverse a reviewed merge using original IDs and media provenance, without rewriting sightings.
+$regional=['version'=>'regional-fixture','source'=>'Fixture regional flora','url'=>'https://example.org/flora','powo_name'=>$target['scientific_name'],'powo_id'=>'urn:lsid:ipni.org:names:123-1','entries'=>[]];
+foreach([$target,$old] as $taxon)$regional['entries'][]=['name'=>$taxon['scientific_name'],'note'=>'Regional concept differs from POWO.','fields'=>['description'=>'Regional field summary.','key_features'=>'Distinct local features.','synonyms'=>''],'related_names'=>[$taxon['id']===$old['id']?$target['scientific_name']:$old['scientific_name']]];
+$unchanged=$store->all();$preview=$store->applyRegionalTaxonomy($regional,'fixture',false);
+ggCheck($preview['restored']===1&&$preview['media_returned']===1&&$store->all()===$unchanged,'Regional dry run leaves records untouched');
+$store->executeExactPrepared("CREATE TRIGGER grassguide_fail_split BEFORE UPDATE ON tbl_grassguide_media FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='fixture'");
+$failed=false;try{$store->applyRegionalTaxonomy($regional,'fixture',true);}catch(Throwable $e){$failed=true;}
+$store->executeExactPrepared('DROP TRIGGER grassguide_fail_split');ggCheck($failed&&$store->all()===$unchanged,'Regional failure rolls back species edits');
+$store->applyRegionalTaxonomy($regional,'fixture',true);
+ggCheck($store->mediaOne($photo['id'])['species_id']===$old['id']&&$store->mediaOne($photo['id'])['payload']===$mediaBefore['payload'],'Split restores photo ownership without changing rights content');
+ggCheck(empty($service->one($old['id'])['_merged_into'])&&$service->one($old['id'])['state']==='draft','Original species ID restored');
+ggCheck($service->one($target['id'])['representative_image']===''&&$service->one($old['id'])['representative_image']===$photo['id'],'Cover belongs to its restored species');
+$after=$store->all();ggCheck($store->applyRegionalTaxonomy($regional,'fixture',true)['already_applied']===2&&$store->all()===$after,'Regional application is repeatable');
+$store->reconcileTaxonomy($plan,'fixture',true);ggCheck($store->all()===$after,'Old POWO plan cannot undo editorial exception');
+$job=['id'=>md5('regional-kew-job'),'species_id'=>$old['id'],'provider'=>'kew'];
+$store->applyEnrichment($job,['name'=>$old['scientific_name'],'taxonomy'=>['status'=>'unresolved','accepted_name'=>$target['scientific_name']],'fields'=>[],'sources'=>[],'media'=>[],'matched'=>false]);
+ggCheck($service->one($old['id'])['_taxonomy']['status']==='accepted'&&!empty($service->one($old['id'])['_taxonomy']['regional_treatment']),'Kew refresh preserves reviewed regional concept');
+$feed=$rights->operatorExport();$lookup=array_column($feed['species'],null,'id');ggCheck(isset($lookup[$old['id']]['regional_taxonomy'])&&!isset($feed['species_aliases']->{$old['id']}),'Restored species has public note and no redirect');
+$result=$store->syncSightings('taxonomy-fixture',[$record]);ggCheck($result['sightings']==[$record],'Split preserves original observation payload');
+echo "PASS regional split: preview, rollback, original IDs/media, cover ownership, repeatability, worker protection and immutable sightings.\n";

@@ -179,13 +179,14 @@ class grassguiderights extends ChisimbaObject
             }
             $out['ecology_review']=$s['ecology_review'];
             $out['taxonomy_status']=$s['_taxonomy']['status']??'unresolved';
+            if(!empty($s['_taxonomy']['regional_treatment']))$out['regional_taxonomy']=array_intersect_key($s['_taxonomy']['regional_treatment'],array_flip(['note','source','source_url','powo_name','powo_id','related']));
             $out['gbif_taxon_key']=$this->store()->matchedGbifKey($s['id'],$s['scientific_name']);
             foreach($inventory['media'][$s['id']] as $m){if(!$premium&&(($m['audience']??'everyone')==='premium'||$m['kind']==='youtube'))continue;$item=$map['media:'.$m['id']];if(!($premium&&$m['kind']==='youtube'&&$item['task']['decision']!=='exclude')&&!self::eligible($item,$mode)){$omitted['media']++;continue;}
                 $data=$item['content'];$data['audience']=$m['kind']==='youtube'?'premium':($m['audience']??'everyone');if(!empty($m['_file_id'])&&$data['audience']==='premium')$data['premium_media_id']=$m['id'];if($item['task']['decision']==='commercial_permission'&&!$item['stale']){$data['original_licence']=$data['licence'];$data['licence']='permission';$data['permission_credit']=$item['task']['public_credit'];}if(isset($m['_inat']))$data['identification']=$m['_inat'];if($m['id']===($s['representative_image']??'')&&$m['kind']==='image')array_unshift($out['media'],$data);else $out['media'][]=$data;
             }
             $result[]=$out;
         }
-        $visible=array_column($result,'id');$aliases=array_filter($this->store()->speciesAliases(),fn($id)=>in_array($id,$visible,true));
-        return ['species_aliases'=>(object)$aliases,'taxonomy_basis'=>'Names follow Kew Plants of the World Online (WCVP) where resolved. Unresolved names are marked; former names remain searchable.','format'=>'lowveld-field-guide','version'=>1,'generated_at'=>gmdate('c'),'publication_mode'=>$mode,'omitted'=>$omitted,'species'=>$result];
+        $visible=array_column($result,'id');foreach($result as &$species)if(isset($species['regional_taxonomy']))$species['regional_taxonomy']['related']=array_values(array_filter($species['regional_taxonomy']['related'],fn($r)=>in_array($r['id'],$visible,true)));unset($species);$aliases=array_filter($this->store()->speciesAliases(),fn($id)=>in_array($id,$visible,true));
+        return ['species_aliases'=>(object)$aliases,'taxonomy_basis'=>'Names generally follow Kew POWO (WCVP), with documented southern African exceptions. Eragrostis cylindriflora, E. rigidior and E. trichophora are kept separate following Fish et al. (2015). Unresolved names are marked.','format'=>'lowveld-field-guide','version'=>1,'generated_at'=>gmdate('c'),'publication_mode'=>$mode,'omitted'=>$omitted,'species'=>$result];
     }
 }
