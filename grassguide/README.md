@@ -455,3 +455,19 @@ immutable, including lost-response retries. A phone update is needed for alias
 navigation and warning display. Kew enrichment now reports exact-author synonyms
 for review rather than treating them as absent; it never guesses a new identity.
 Real-PDO tests cover import, rollback, retry, media preservation and offline IDs.
+
+## Regional Eragrostis treatment
+
+The three profiles *Eragrostis cylindriflora*, *E. rigidior* and *E. trichophora*
+follow the separate concepts in Fish et al. (2015), Strelitzia 36, pp. 302–303,
+327 and 335. POWO's broader concept is recorded explicitly in each profile.
+`scripts/restore_regional_taxonomy.php` previews the restoration; `--apply`
+restores original IDs and returns photographs only where original ownership is
+proven by the media audit. Media payloads, rights records and original sightings
+are preserved. Checks recorded against the combined species cannot be assigned
+to a narrower concept automatically.
+
+The versioned regional plan also runs on fresh imports. POWO reconciliation and
+provider refreshes preserve this editorial exception. Broad-concept GrassBase
+text is not imported for these profiles; matching GBIF synonym records are
+rejected. Future changes to this policy require a reviewed, versioned plan.

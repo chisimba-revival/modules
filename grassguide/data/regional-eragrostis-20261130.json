@@ -1,0 +1,54 @@
+{
+  "version": "sa-eragrostis-2026-11-30",
+  "source": "Fish, Mashau, Moeaha & Nembudani (2015), Identification guide to southern African grasses, Strelitzia 36, pp. 302–303, 327, 335. Regional treatment selected by Dr Derek Keats.",
+  "url": "https://the-eis.com/elibrary/sites/default/files/downloads/literature/Identification%20guide%20to%20southern%20African%20grasses.pdf",
+  "powo_name": "Eragrostis cylindriflora",
+  "powo_id": "urn:lsid:ipni.org:names:400993-1",
+  "entries": [
+    {
+      "name": "Eragrostis cylindriflora",
+      "note": "This guide distinguishes Eragrostis cylindriflora, Eragrostis rigidior and Eragrostis trichophora for southern African field identification, following Fish et al. (2015). POWO uses a broader Eragrostis cylindriflora concept.",
+      "fields": {
+        "key_features": "Usually an annual with loosely grouped stems.\nA ring of glands occurs just below the stem nodes.\nThe lowest flowering branches form a whorl.\nSpikelets are 3–8 mm long.",
+        "description": "",
+        "diagnostic": "",
+        "life_cycle": "Annual",
+        "synonyms": "Eragrostis horizontalis"
+      },
+      "related_names": [
+        "Eragrostis rigidior",
+        "Eragrostis trichophora"
+      ]
+    },
+    {
+      "name": "Eragrostis rigidior",
+      "note": "POWO treats Eragrostis rigidior as a synonym of Eragrostis cylindriflora. This guide maintains it as distinct for southern African field identification, following Fish et al. (2015).",
+      "fields": {
+        "key_features": "Robust perennial with leaves that curl when dry.\nLeaf veins are conspicuous underneath.\nStem nodes are hairless.\nSpikelets are 3.5–7 mm long, usually with 3–5 florets.",
+        "description": "",
+        "diagnostic": "",
+        "life_cycle": "Perennial",
+        "synonyms": ""
+      },
+      "related_names": [
+        "Eragrostis cylindriflora",
+        "Eragrostis trichophora"
+      ]
+    },
+    {
+      "name": "Eragrostis trichophora",
+      "note": "POWO treats Eragrostis trichophora as a synonym of Eragrostis cylindriflora. This guide maintains it as distinct for southern African field identification, following Fish et al. (2015).",
+      "fields": {
+        "key_features": "Wiry perennial spreading by stolons and rooting at nodes.\nLeaf blades are commonly rolled.\nLowest flowering branches are whorled; axils may be hairy or hairless.\nSpikelets usually contain 3–5 florets.",
+        "description": "",
+        "diagnostic": "",
+        "life_cycle": "Perennial",
+        "synonyms": "Eragrostis atherstonei\nEragrostis henrardii"
+      },
+      "related_names": [
+        "Eragrostis cylindriflora",
+        "Eragrostis rigidior"
+      ]
+    }
+  ]
+}

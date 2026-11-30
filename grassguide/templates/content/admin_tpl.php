@@ -61,6 +61,7 @@ if(in_array($grassView,['rights','contributors','rightstask'],true)) { include _
     echo '<h2>'.$t('edit').' — '.$r->botanical($grassRecord['scientific_name']).'</h2>';
     $taxonomy=$grassRecord['_taxonomy']??[];
     if(!empty($d['_merged_into']))echo '<p class="chisimba-notice">'.$t('merged_name').' '.$r->link('edit','pencil',['action'=>'edit','id'=>$d['_merged_into']]).'</p>';
+    elseif(!empty($taxonomy['regional_treatment'])){echo '<p class="chisimba-notice">'.$r->botanical($taxonomy['regional_treatment']['note']).'</p>';}
     elseif(($taxonomy['status']??'')!=='accepted'){
         $checked=!empty($taxonomy['checked_at'])||!empty($taxonomy['version']);
         echo '<p class="chisimba-notice" role="status">'.$t($checked?'unresolved_name':'name_check_pending').'</p>';

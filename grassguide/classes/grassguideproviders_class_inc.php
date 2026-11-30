@@ -27,6 +27,7 @@ class grassguideproviders extends ChisimbaObject
     {
         if (!isset(self::HOSTS[$provider])) throw new InvalidArgumentException('Unknown provider');
         $result=['name'=>$species['scientific_name'],'fields'=>[],'sources'=>[],'media'=>[],'matched'=>false];
+        if($provider==='grassbase'&&!empty($species['_taxonomy']['regional_treatment']))return $result;
         return $this->$provider($species,$result);
     }
     private function grassbase(array $s,array $r): array
@@ -76,6 +77,7 @@ class grassguideproviders extends ChisimbaObject
     {
         $m=$this->request('gbif','/v1/species/match',['name'=>$s['scientific_name'],'strict'=>'true','kingdom'=>'Plantae']);
         if(($m['matchType'] ?? '')!=='EXACT' || ($m['canonicalName'] ?? '')!==$s['scientific_name'] || ($m['family'] ?? '')!=='Poaceae' || ($m['rank'] ?? '')!=='SPECIES')return $r;
+        if(!empty($s['_taxonomy']['regional_treatment'])&&isset($m['acceptedUsageKey'])&&$m['acceptedUsageKey']!==$m['usageKey'])return $r;
         $id=(int)($m['acceptedUsageKey'] ?? $m['usageKey']);$r['matched']=true;$r['identifier']=$id;
         $x=$this->request('gbif','/v1/species/'.$id.'/descriptions',['limit'=>100]);
         foreach($x['results'] ?? [] as $v) {

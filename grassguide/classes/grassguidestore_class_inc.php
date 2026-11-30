@@ -29,7 +29,7 @@ class grassguidestore extends dbTable
                 if(!$row)foreach($rows as $candidate){$d=json_decode($candidate['payload'],true);if(($d['_taxonomy']['original_name']??'')===$entry['original_name']){$row=$candidate;break;}}
                 if(!$row){$report['absent']++;continue;}
                 $data=json_decode($row['payload'],true,32,JSON_THROW_ON_ERROR);
-                if(($data['_taxonomy']['version']??'')===$plan['version']){$report['already_applied']++;continue;}
+                if(!empty($data['_taxonomy']['regional_treatment'])||($data['_taxonomy']['version']??'')===$plan['version']){$report['already_applied']++;continue;}
                 if($row['scientific_name']!==$entry['original_name']||$data['authority']!==$entry['original_authority'])throw new DomainException('taxonomy_changed: '.$entry['original_name']);
                 $target=$byName[$entry['name']]??null;
                 $pending[]=[$row,$entry,$target&&$target['id']!==$row['id']?$target['id']:null];
@@ -65,6 +65,51 @@ class grassguidestore extends dbTable
                     foreach(['authority','powo_id','synonyms','taxonomy_checked','taxonomy_review','taxonomy_source'] as $key)$data['_manual_fields'][$key]=true;
                 }
                 $current=$this->one($row['id']);$this->writeSpecies($row['id'],(int)$current['revision'],$data,$actor);
+            }
+            return $report;
+        });
+    }
+    /** Restore reviewed regional concepts without guessing the identity of later observations. */
+    public function applyRegionalTaxonomy(array $plan,string $actor,bool $apply=false): array
+    {
+        return $this->transactionWithSavepoint(function() use($plan,$actor,$apply){
+            $rows=$this->selectExactPrepared('SELECT * FROM tbl_grassguide_species ORDER BY id FOR UPDATE');
+            $byName=array_column($rows,null,'scientific_name');$owners=[];
+            foreach($this->selectExactPrepared('SELECT species_id,snapshot FROM tbl_grassguide_audit WHERE action=? ORDER BY created_at,id',['media_saved']) as $event){$mid=json_decode($event['snapshot'],true)['id']??'';if($mid&&!isset($owners[$mid]))$owners[$mid]=$event['species_id'];}
+            $report=['restored'=>0,'updated'=>0,'media_returned'=>0,'already_applied'=>0,'absent'=>0];
+            foreach($plan['entries'] as $entry){
+                $row=$byName[$entry['name']]??null;if(!$row){$report['absent']++;continue;}
+                $data=json_decode($row['payload'],true,32,JSON_THROW_ON_ERROR);
+                if(($data['_taxonomy']['regional_treatment']['version']??'')===$plan['version']){$report['already_applied']++;continue;}
+                $target=$data['_merged_into']??null;
+                if($target){
+                    if(!isset($byName[$plan['powo_name']])||$target!==$byName[$plan['powo_name']]['id'])throw new DomainException('unexpected_merge');
+                    $report['restored']++;$data['state']='draft';unset($data['_merged_into']);
+                    // Earliest media audit establishes ownership before the merge. Later edits remain intact.
+                    foreach($this->mediaFor($target) as $media){
+                        if(($owners[$media['id']]??null)!==$row['id'])continue;$report['media_returned']++;
+                        if($apply){$this->executeExactPrepared('UPDATE tbl_grassguide_media SET species_id=?,revision=revision+1,updated_at=? WHERE id=? AND species_id=?',[$row['id'],gmdate('Y-m-d H:i:s'),$media['id'],$target]);$this->audit($row['id'],$actor,'taxonomy_media_returned',['id'=>$media['id'],'from'=>$target]);}
+                    }
+                }else $report['updated']++;
+                $related=[];foreach($entry['related_names'] as $name)if(isset($byName[$name]))$related[]=['id'=>$byName[$name]['id'],'name'=>$name];
+                $data['_taxonomy']['status']='accepted';$data['_taxonomy']['accepted_name']=$entry['name'];
+                $data['powo_id']=$plan['powo_id'];$data['_taxonomy']['powo_id']=$plan['powo_id'];
+                $data['_taxonomy']['regional_treatment']=['version'=>$plan['version'],'note'=>$entry['note'],'source'=>$plan['source'],'source_url'=>$plan['url'],'powo_name'=>$plan['powo_name'],'powo_id'=>$plan['powo_id'],'related'=>$related];
+                foreach($entry['fields'] as $field=>$value){
+                    // Keep genuine human morphology edits, but replace imported broad-concept text.
+                    if($field!=='synonyms'&&!empty($data['_manual_fields'][$field]))continue;
+                    $data[$field]=$value;$data['_manual_fields'][$field]=true;
+                    $data['_field_sources'][$field]=['provider'=>'editorial','url'=>$plan['url'],'licence'=>'CC-BY-4.0','citation'=>'Original concise field summary (not source text). Basis: '.$plan['source'],'retrieved_at'=>gmdate('c')];
+                }
+                if($entry['name']==='Eragrostis rigidior'&&!str_contains($data['other_names'],'Breëkrulblaar'))$data['other_names'].="\nBreëkrulblaar";
+                $data['taxonomy_review']='reviewed';$data['taxonomy_checked']='2026-11-30';$data['taxonomy_source']=$entry['note'].' '.$plan['source'];
+                foreach(['taxonomy_source','taxonomy_review','taxonomy_checked','other_names','powo_id','authority'] as $field)$data['_manual_fields'][$field]=true;
+                if(!empty($data['representative_image'])){$cover=$this->mediaOne($data['representative_image']);if(!$cover||$cover['species_id']!==$row['id'])$data['representative_image']='';}
+                if($apply){$this->writeSpecies($row['id'],(int)$row['revision'],$data,$actor);$this->audit($row['id'],$actor,'regional_taxonomy_applied',['version'=>$plan['version']]);}
+            }
+            if($apply&&($report['restored']||$report['updated']))foreach($plan['entries'] as $entry){
+                if(!isset($byName[$entry['name']]))continue;$row=$this->one($byName[$entry['name']]['id']);$d=json_decode($row['payload'],true);
+                if(!empty($d['representative_image'])){$m=$this->mediaOne($d['representative_image']);if(!$m||$m['species_id']!==$row['id']){$d['representative_image']='';$this->writeSpecies($row['id'],(int)$row['revision'],$d,$actor);}}
             }
             return $report;
         });
@@ -171,6 +216,9 @@ class grassguidestore extends dbTable
                 $plan=json_decode(file_get_contents(dirname(__DIR__).'/data/powo-reconciliation-20261127.json'),true,64,JSON_THROW_ON_ERROR);
                 $plan['entries']=array_values(array_filter($plan['entries'],fn($entry)=>in_array($entry['original_name'],$imported,true)));
                 $this->reconcileTaxonomy($plan,$actor,true);
+                $regional=json_decode(file_get_contents(dirname(__DIR__).'/data/regional-eragrostis-20261130.json'),true,64,JSON_THROW_ON_ERROR);
+                $regional['entries']=array_values(array_filter($regional['entries'],fn($entry)=>in_array($entry['name'],$imported,true)));
+                $this->applyRegionalTaxonomy($regional,$actor,true);
             }
             return $count;
         });
@@ -295,7 +343,7 @@ class grassguidestore extends dbTable
             if($row['scientific_name']!==$result['name'])throw new DomainException('renamed_during_fetch');
             if($data['state']!=='archived') {
                 $provider=$job['provider'];$before=$data;
-                if($provider==='kew'&&isset($result['taxonomy']))$data['_taxonomy']=array_replace($data['_taxonomy']??[],$result['taxonomy']);
+                if($provider==='kew'&&isset($result['taxonomy'])){if(!empty($data['_taxonomy']['regional_treatment']))$data['_taxonomy']['latest_powo_check']=$result['taxonomy'];else $data['_taxonomy']=array_replace($data['_taxonomy']??[],$result['taxonomy']);}
                 foreach($result['fields'] as $key=>$value) {
                     if(!empty($data['_manual_fields'][$key]))continue;
                     $owner=$data['_field_sources'][$key]['provider'] ?? null;
