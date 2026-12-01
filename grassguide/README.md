@@ -536,3 +536,8 @@ retained captions and successful two-photo recovery to the species cards.
 
 0.041 adds Node, Internode and Roots to the shared diagnostic-view choices used by image
 cards and the media editor. All three values persist through the existing validated save.
+
+0.042 defaults new photo uploads to replacing existing NC images and blocking future
+NC imports. The keep-existing-images option remains available, and failed form
+submissions preserve the administrator’s selected mode. No existing content is
+changed until a complete upload succeeds.

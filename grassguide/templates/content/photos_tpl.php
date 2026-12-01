@@ -1,6 +1,6 @@
 <?php
 if (empty($GLOBALS['kewl_entry_point_run'])) die('No direct access');
-$d=array_merge(['creator'=>$this->getObject('user','security')->fullname(),'licence'=>'CC-BY-4.0','photo_mode'=>'add'],$grassInput??[]);
+$d=array_merge(['creator'=>$this->getObject('user','security')->fullname(),'licence'=>'CC-BY-4.0','photo_mode'=>'replace_nc'],$grassInput??[]);
 echo '<h2>'.$t('upload_photos').' — '.$r->botanical($grassRecord['scientific_name']).'</h2>'.$r->link('back_species','arrow-left',['action'=>'edit','id'=>$grassId]);
 echo '<section class="chisimba-form-card chisimba-form-card--wide chisimba-flow"><p>'.$t(!empty($grassRecord['_block_nc_images'])?'photo_blocked':'photo_allowed').'</p>';
 if(!empty($grassRecord['_block_nc_images']))echo '<p>'.$t('resume_help').'</p>'.$start('resumenc',$grassId,$grassRecord['revision']).$r->button('resume_nc','refresh-cw').'</form>';
