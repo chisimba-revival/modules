@@ -518,3 +518,10 @@ are not necessarily eligible; unknown rights and uncertain matches remain omitte
 uploads return directly to the species image-card section for inline view selection.
 Browser checked with a real multipart fixture upload, then a rejected caption count;
 success navigated without an unsaved warning, failure retained the batch and message.
+
+0.039 fixes false unsaved-change warnings from image-removal selections. Selection
+checkboxes are commands, not species edits; actual form values are compared with
+the loaded values so undoing an edit clears the warning. Inline view saves retain
+their own pending/failure protection. Refreshed CSRF tokens reach every page form.
+Browser checked: save species with images selected, genuine edit status, restored
+values clearing status, and selections leaving the page clean. JavaScript syntax passed.

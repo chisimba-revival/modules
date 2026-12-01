@@ -122,11 +122,13 @@
         dialog.querySelector('[data-close-dialog]').addEventListener('click', () => dialog.close());
     });
     document.querySelectorAll('[data-grass-form]').forEach(form => {
-        const isUpload = new URL(form.action).searchParams.get('action') === 'uploadphotos';
-        // File selection can be undone without discarding captions or other edits.
-        const uploadState = () => JSON.stringify([...new FormData(form)].filter(([key]) => key !== 'csrf_token').map(([key,value]) =>
+        const formAction = new URL(form.action).searchParams.get('action');
+        const isUpload = formAction === 'uploadphotos';
+        const selectionOnly = formAction === 'removemediabatch';
+        // Compare actual values: reverted edits are clean; CSRF renewal is not an edit.
+        const formState = () => JSON.stringify([...new FormData(form)].filter(([key]) => key !== 'csrf_token').map(([key,value]) =>
             [key, typeof value === 'string' ? value : value.name ? [value.name,value.size,value.lastModified] : null]));
-        const originalUpload = isUpload ? uploadState() : null;
+        const originalState = formState();
         const setStatus = (message, failed = false) => {
             form.querySelectorAll('[data-save-status]').forEach(status => {
                 status.textContent = message;
@@ -141,9 +143,9 @@
         };
         if (isUpload) form.addEventListener('invalid', () => setStatus(labels.dataset.uploadInvalid), true);
         const changed = event => {
-            if (event.target.closest('[data-media-view]')) return;
+            if (event.target.closest('[data-media-view]') || selectionOnly) return;
             if (form.dataset.busy === '1') return;
-            if (isUpload && uploadState() === originalUpload) dirty.delete(form);
+            if (formState() === originalState) dirty.delete(form);
             else dirty.add(form);
             setStatus(dirty.has(form) ? labels.dataset.unsaved : '');
             if (new URL(form.action).searchParams.get('action') === 'savecontact') {
@@ -177,7 +179,7 @@
             try {
                 const response = await fetch(form.action, {method: 'POST', body, credentials: 'same-origin', headers: {'Accept': 'application/json'}});
                 const data = await response.json();
-                if (typeof data.csrf === 'string') form.elements.csrf_token.value = data.csrf;
+                if (typeof data.csrf === 'string') document.querySelectorAll('[name="csrf_token"]').forEach(input => { input.value = data.csrf; });
                 if (typeof data.message !== 'string' || typeof data.ok !== 'boolean') throw new Error('Unexpected response');
                 setStatus(data.message, !data.ok || !response.ok);
                 if (data.ok && response.ok) {
