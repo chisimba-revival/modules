@@ -32,6 +32,37 @@
         select.addEventListener('change',update);update();
     });
     const dirty = new Set();
+    // Serialise card saves so each request uses the latest session CSRF token.
+    let viewQueue = Promise.resolve();
+    document.querySelectorAll('[data-media-view]').forEach(control => {
+        control.hidden = false;
+        const select = control.querySelector('select'), status = control.querySelector('[data-view-status]'), retry = control.querySelector('[data-view-retry]');
+        const save = () => {
+            if (select.disabled) return;
+            dirty.add(control); select.disabled = true; retry.hidden = true;
+            control.setAttribute('aria-busy', 'true'); status.textContent = labels.dataset.saving;
+            viewQueue = viewQueue.then(async () => {
+                const body = new FormData();
+                for (const [key,value] of Object.entries({id:control.dataset.id,species_id:control.dataset.species,revision:control.dataset.revision,role:select.value,ajax:'1',csrf_token:document.querySelector('[name="csrf_token"]').value})) body.set(key,value);
+                try {
+                    const response = await fetch(control.dataset.url, {method:'POST',body,credentials:'same-origin',headers:{Accept:'application/json'}});
+                    const data = await response.json();
+                    if (typeof data.csrf === 'string') document.querySelectorAll('[name="csrf_token"]').forEach(input => { input.value = data.csrf; });
+                    if (typeof data.ok !== 'boolean' || typeof data.message !== 'string') throw new Error('Unexpected response');
+                    status.textContent = data.message;
+                    if (!response.ok || !data.ok) { retry.hidden = false; return; }
+                    if (!data.record || data.record.id !== control.dataset.id || !Number.isInteger(Number(data.record.revision))) throw new Error('Unexpected record');
+                    control.dataset.revision = String(data.record.revision);
+                    const card = control.closest('article'), checkbox = card.querySelector('input[name="selected[]"]');
+                    if (checkbox) checkbox.value = control.dataset.id + ':' + data.record.revision;
+                    card.querySelector('[data-view-heading]').textContent = select.selectedOptions[0].textContent;
+                    dirty.delete(control); status.textContent = labels.dataset.viewSaved;
+                } catch (_) { status.textContent = labels.dataset.failed; retry.hidden = false; }
+                finally { select.disabled = false; control.removeAttribute('aria-busy'); }
+            });
+        };
+        select.addEventListener('change', save); retry.addEventListener('click', save);
+    });
     document.querySelectorAll('[data-media-all], [data-media-none]').forEach(button => {
         button.hidden = false;
         button.addEventListener('click', () => {
@@ -98,7 +129,8 @@
         const originalUpload = isUpload ? uploadState() : null;
         const setStatus = message => form.querySelectorAll('[data-save-status]').forEach(status => { status.textContent = message; });
         if (isUpload) form.addEventListener('invalid', () => setStatus(labels.dataset.uploadInvalid), true);
-        const changed = () => {
+        const changed = event => {
+            if (event.target.closest('[data-media-view]')) return;
             if (form.dataset.busy === '1') return;
             if (isUpload && uploadState() === originalUpload) dirty.delete(form);
             else dirty.add(form);
