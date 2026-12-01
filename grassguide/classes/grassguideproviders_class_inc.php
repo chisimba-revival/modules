@@ -4,7 +4,22 @@ if (empty($GLOBALS['kewl_entry_point_run'])) die('No direct access');
 class grassguideproviders extends ChisimbaObject
 {
     public const HOSTS=['grassbase'=>'zenodo.org','kew'=>'species-ws.data.kew.org','gbif'=>'api.gbif.org','wikipedia'=>'en.wikipedia.org','inaturalist'=>'api.inaturalist.org'];
+    public const MATCHING_VERSION=2;
     public function init() {}
+    /** Only names asserted by taxonomy providers, never free-text editorial synonyms. */
+    public static function names(array $s): array
+    {
+        $names=[$s['scientific_name']];
+        if(!empty($s['_taxonomy']['regional_treatment']))return $names;
+        if(($s['_taxonomy']['status']??'')!=='accepted'||($s['_taxonomy']['accepted_name']??$s['scientific_name'])!==$s['scientific_name'])return $names;
+        if(!empty($s['_taxonomy']['original_name']))$names[]=$s['_taxonomy']['original_name'];
+        $names=array_merge($names,$s['_taxonomy']['verified_synonyms']??[]);
+        $source=$s['_field_sources']['synonyms']??[];
+        if(($source['provider']??'')==='kew'&&!empty($s['powo_id'])&&str_contains(urldecode($source['url']??''),$s['powo_id']))$names=array_merge($names,explode("\n",$s['_imported_values']['synonyms']??''));
+        return array_values(array_unique(array_merge([$s['scientific_name']],array_filter($names,fn($n)=>is_string($n)&&preg_match('/^[A-Z][a-z-]+ [a-z-]+$/D',$n)))));
+    }
+    public static function nameKey(array $s): string { return hash('sha256',implode("\n",self::names($s))); }
+
     protected function request(string $provider,string $path,array $query=[]): array
     {
         // A database provider lock spans each job, including this pacing interval.
@@ -26,7 +41,7 @@ class grassguideproviders extends ChisimbaObject
     public function fetch(string $provider,array $species): array
     {
         if (!isset(self::HOSTS[$provider])) throw new InvalidArgumentException('Unknown provider');
-        $result=['name'=>$species['scientific_name'],'fields'=>[],'sources'=>[],'media'=>[],'matched'=>false];
+        $result=['name'=>$species['scientific_name'],'fields'=>[],'sources'=>[],'media'=>[],'matched'=>false,'matching_version'=>self::MATCHING_VERSION,'name_key'=>self::nameKey($species)];
         if($provider==='grassbase'&&!empty($species['_taxonomy']['regional_treatment']))return $result;
         return $this->$provider($species,$result);
     }
@@ -37,7 +52,12 @@ class grassguideproviders extends ChisimbaObject
         static $cache=null;
         $cache ??= json_decode(file_get_contents(dirname(__DIR__).'/data/grassbase-lowveld.json'),true,64,JSON_THROW_ON_ERROR);
         $record=$cache['species'][$s['scientific_name']] ?? null;
-        if(!$record&&($s['_taxonomy']['status']??'')==='accepted')$record=$cache['species'][$s['_taxonomy']['original_name']??'']??null;
+        if(!$record&&in_array($s['_taxonomy']['original_name']??'',self::names($s),true))$record=$cache['species'][$s['_taxonomy']['original_name']]??null;
+        if(!$record){
+            $names=self::names($s);$matches=[];
+            foreach($cache['species'] as $key=>$candidate)if(in_array($key,$names,true)||in_array($candidate['original_name'],$names,true)||($candidate['accepted_name']??'')===$s['scientific_name'])$matches[$candidate['original_name']]=$candidate;
+            if(count($matches)===1)$record=reset($matches);
+        }
         if(!$record)return $r;
         $r['matched']=true;$r['identifier']=$record['original_name'];$r['match']=$record['match'];$r['characters']=$record['characters'];
         $src=$this->source('grassbase','https://doi.org/'.$cache['doi'],$cache['licence'],$record['citation'].' Imported from the versioned local dataset cache.');
@@ -70,6 +90,7 @@ class grassguideproviders extends ChisimbaObject
         $detail=$this->request('kew','/species/'.rawurlencode($id));
         if(($detail['taxonConcept']['nameString'] ?? '')!==$s['scientific_name'])return $r;
         $names=[];foreach($detail['synonyms'] ?? [] as $v)if(!empty($v['nameString']))$names[]=self::plain($v['nameString'],250);
+        $r['taxonomy']['verified_synonyms']=array_values(array_unique($names));
         $this->field($r,'synonyms',mb_substr(implode("\n",array_unique($names)),0,3000),$src);
         return $r;
     }
@@ -92,10 +113,15 @@ class grassguideproviders extends ChisimbaObject
     }
     private function wikipedia(array $s,array $r): array
     {
-        $x=$this->request('wikipedia','/w/api.php',['action'=>'query','format'=>'json','prop'=>'extracts|info|revisions|pageprops','explaintext'=>1,'inprop'=>'url','rvprop'=>'ids','titles'=>$s['scientific_name'],'redirects'=>1]);
-        $pages=array_values($x['query']['pages'] ?? []);if(count($pages)!==1)return $r;$p=$pages[0];
-        // Redirects to a genus, disambiguation or another taxon are not species descriptions.
-        if(isset($p['missing']) || isset($p['pageprops']['disambiguation']) || strcasecmp($p['title'] ?? '',$s['scientific_name'])!==0)return $r;
+        $names=self::names($s);$p=null;
+        foreach(array_slice($names,0,12) as $name){
+            $x=$this->request('wikipedia','/w/api.php',['action'=>'query','format'=>'json','prop'=>'extracts|info|revisions|pageprops','explaintext'=>1,'inprop'=>'url','rvprop'=>'ids','titles'=>$name,'redirects'=>1]);
+            $pages=array_values($x['query']['pages']??[]);
+            if(count($pages)!==1)continue;$candidate=$pages[0];
+            if(isset($candidate['missing'])||isset($candidate['pageprops']['disambiguation'])||!in_array($candidate['title']??'',$names,true))continue;
+            if(trim($candidate['extract']??'')==='')continue;$p=$candidate;break;
+        }
+        if(!$p)return $r;
         $text=self::plain($p['extract'] ?? '',60000);if($text==='')return $r;
         $r['matched']=true;$r['identifier']=(int)$p['pageid'];
         $rev=(int)($p['revisions'][0]['revid'] ?? 0);
@@ -109,6 +135,16 @@ class grassguideproviders extends ChisimbaObject
             if(in_array($title,['description','botanical description','morphology'],true))$diagnostic.=$body."\n\n";
             if(in_array($title,['habitat','distribution and habitat','habitat and distribution','ecology'],true))$habitat.=$body."\n\n";
         }
+        // A short lead often contains morphology without a separate Description heading.
+        // Retain whole source sentences (including qualifications), never invent diagnostic claims.
+        $highlights=[];
+        foreach(preg_split('/(?<=[.!?])\s+(?=[A-Z])/u',trim($diagnostic?:$description)) as $sentence){
+            if(mb_strlen($sentence)>350||!preg_match('/\b(leaf|leaves|ligule|culms?|spikelets?|inflorescence|panicles?|racemes?|awns?|leaf sheaths?)\b/iu',$sentence))continue;
+            if(preg_match('/\b(used|edible|medicine|fodder|feed|eaten|similar|resembles|unlike)\b/iu',$sentence))continue;
+            $highlights[]=$sentence;if(count($highlights)===4)break;
+        }
+        if(!$diagnostic&&$highlights)$diagnostic=implode("\n\n",$highlights);
+        $this->field($r,'key_features',implode("\n",$highlights),$src);
         $this->field($r,'description',mb_substr(trim($description."\n\n".$diagnostic),0,12000),$src);
         $this->field($r,'diagnostic',mb_substr(trim($diagnostic),0,12000),$src);
         $this->field($r,'habitat',mb_substr(trim($habitat),0,6000),$src);
@@ -151,25 +187,66 @@ class grassguideproviders extends ChisimbaObject
         foreach($grades as &$value){$value['observations']=array_values($value['observations']);if(count($value['observations'])===1)$value['quality_grade']=$value['observations'][0]['quality_grade'];}
         return $grades;
     }
+    private static function taxonMatches(array $taxon,array $names,bool $regional=false): bool
+    {
+        if(empty($taxon['is_active'])||($taxon['rank']??'species')!=='species')return false;
+        if(in_array($taxon['name']??'',$names,true))return true;
+        if($regional)return false;
+        foreach($taxon['names']??[] as $name)if(($name['lexicon']??'')==='scientific-names'&&in_array($name['name']??'',$names,true))return true;
+        return false;
+    }
     private function inaturalist(array $s,array $r): array
     {
-        $x=$this->request('inaturalist','/v1/taxa',['q'=>$s['scientific_name'],'rank'=>'species','is_active'=>'true','per_page'=>30]);
-        $hits=array_values(array_filter($x['results'] ?? [],fn($v)=>($v['name'] ?? '')===$s['scientific_name'] && ($v['rank'] ?? '')==='species' && !empty($v['is_active']) && in_array(47434,$v['ancestor_ids'] ?? [],true)));
-        if(count($hits)!==1)return $r;$id=(int)$hits[0]['id'];
-        $x=$this->request('inaturalist','/v1/taxa/'.$id);$t=$x['results'][0] ?? [];
-        if(($t['name'] ?? '')!==$s['scientific_name'] || empty($t['is_active']))return $r;
-        $r['matched']=true;$r['identifier']=$id;
-        foreach($t['taxon_photos'] ?? [] as $v) {
-            $p=$v['photo'] ?? []; $licence=strtolower($p['license_code'] ?? '');
-            if(!in_array($licence,['cc0','cc-by','cc-by-sa','cc-by-nc','cc-by-nc-sa'],true) || !empty($p['flags']))continue;
-            $photo=(int)($p['id'] ?? 0);$url=$p['large_url'] ?? $p['medium_url'] ?? '';
-            if(!$photo || !str_starts_with($url,'https://') || empty($p['attribution_name']))continue;
-            $r['media'][]=['external_id'=>'inaturalist:'.$photo,'kind'=>'image','role'=>'other','state'=>'active','source_url'=>'https://www.inaturalist.org/photos/'.$photo,'image_url'=>$url,'youtube_id'=>'','caption'=>$s['scientific_name'].' — iNaturalist taxon photograph','alt_text'=>$s['scientific_name'].' (community-selected taxon photograph)','creator'=>self::plain($p['attribution_name'],300),'licence'=>$licence==='cc0'?'CC0-1.0':strtoupper($licence).'-4.0','rights_note'=>self::plain($p['attribution'] ?? '',1000).'\nRetrieved '.gmdate('c').'; taxon https://www.inaturalist.org/taxa/'.$id.'. Diagnostic view has not been classified.'];
-            if(count($r['media'])>=6)break;
+        $names=self::names($s);$regional=!empty($s['_taxonomy']['regional_treatment']);$hit=null;
+        foreach(array_slice($names,0,12) as $name){
+            $x=$this->request('inaturalist','/v1/taxa',['q'=>$name,'rank'=>'species','is_active'=>'true','all_names'=>'true','per_page'=>30]);
+            $hits=array_values(array_filter($x['results']??[],fn($v)=>self::taxonMatches($v,$names,$regional)&&in_array(47434,$v['ancestor_ids']??[],true)));
+            if(count($hits)>1)return $r;
+            if(count($hits)===1){$hit=$hits[0];break;}
         }
-        $r['photo_grades']=$this->photoGrades(array_merge($s['_existing_media']??[],$r['media']),$id);
+        if(!$hit)return $r;$id=(int)$hit['id'];
+        $x=$this->request('inaturalist','/v1/taxa/'.$id,['all_names'=>'true']);$t=$x['results'][0]??[];
+        if((int)($t['id']??0)!==$id||!self::taxonMatches($t,$names,$regional))return $r;
+        $r['matched']=true;$r['identifier']=$id;$r['source_name']=$t['name'];
+        $existing=$s['_existing_media']??[];$seen=[];$commercial=false;
+        foreach($existing as $m)if(($m['state']??'')==='active'&&in_array($m['licence']??'',['CC0-1.0','CC-BY-4.0','CC-BY-SA-4.0'],true))$commercial=true;
+        $add=function(array $p,?array $observation=null)use(&$r,&$seen,$existing,$s,$id,&$commercial){
+            $licence=strtolower($p['license_code']??'');$photo=(string)($p['id']??'');
+            if(!preg_match('/^[1-9][0-9]{0,12}$/D',$photo)||isset($seen[$photo])||!in_array($licence,['cc0','cc-by','cc-by-sa','cc-by-nc','cc-by-nc-sa'],true)||!empty($p['flags'])||!empty($p['hidden'])||!empty($p['moderator_actions']))return;
+            if(!empty($s['_block_nc_images'])&&str_contains($licence,'nc'))return;
+            foreach($existing as $m)if(self::photoId($m)===$photo&&($m['state']??'')!=='active')return;
+            $url=$p['large_url']??$p['medium_url']??'';
+            if(!$url&&preg_match('~^https://(?:static\.inaturalist\.org|inaturalist-open-data\.s3\.amazonaws\.com)/photos/[0-9]+/square\.(?:jpe?g|png)$~D',$p['url']??''))$url=str_replace('/square.','/large.',$p['url']);
+            $creator=$p['attribution_name']??'';
+            if(!$creator&&preg_match('/^(?:\(c\)|©)\s*(.+?), (?:some|all) rights reserved/u',$p['attribution']??'',$m))$creator=$m[1];
+            if(!$creator&&$licence==='cc0')$creator=self::plain($p['attribution']??'',300);
+            if(!$creator||!str_starts_with($url,'https://'))return;
+            if(count($r['media'])>=6){if(str_contains($licence,'nc')||$commercial)return;array_pop($r['media']);}
+            $seen[$photo]=true;if(!str_contains($licence,'nc'))$commercial=true;
+            $r['media'][]=['external_id'=>'inaturalist:'.$photo,'kind'=>'image','role'=>'other','state'=>'active','source_url'=>'https://www.inaturalist.org/photos/'.$photo,'image_url'=>$url,'youtube_id'=>'','caption'=>$s['scientific_name'].' — iNaturalist '.($observation?'observation':'taxon').' photograph','alt_text'=>$s['scientific_name'].' (iNaturalist photograph)','creator'=>self::plain($creator,300),'licence'=>$licence==='cc0'?'CC0-1.0':strtoupper($licence).'-4.0','rights_note'=>self::plain($p['attribution']??'',1000).'\nRetrieved '.gmdate('c').'; taxon https://www.inaturalist.org/taxa/'.$id.($observation?'; observation https://www.inaturalist.org/observations/'.$observation['id']:'').'. Diagnostic view has not been classified.'];
+            if($observation)$r['photo_grades'][$photo]=['photo_id'=>$photo,'quality_grade'=>'research','observations'=>[['id'=>(string)$observation['id'],'quality_grade'=>'research']],'checked_at'=>gmdate('c')];
+        };
+        foreach($t['taxon_photos']??[] as $v)$add($v['photo']??[]);
+        // Keep the established grade lookup order. Exact observation metadata below takes priority.
+        $grades=$this->photoGrades(array_merge($existing,$r['media']),$id);
+        if(!$r['media']||!$commercial){
+            foreach(['cc0,cc-by,cc-by-sa','cc-by-nc,cc-by-nc-sa'] as $licences){
+                if(str_contains($licences,'nc')&&(!empty($s['_block_nc_images'])||$r['media']))break;
+                $x=$this->request('inaturalist','/v1/observations',['taxon_id'=>$id,'quality_grade'=>'research','photos'=>'true','photo_license'=>$licences,'per_page'=>30,'order_by'=>'votes','order'=>'desc']);
+                foreach($x['results']??[] as $o){
+                    if(($o['quality_grade']??'')!=='research'||!empty($o['captive'])||!empty($o['flags'])||!preg_match('/^[1-9][0-9]{0,12}$/D',(string)($o['id']??'')))continue;
+                    $taxon=$o['taxon']??[];
+                    if((int)($taxon['id']??0)!==$id&&!in_array($id,$taxon['ancestor_ids']??[],true))continue;
+                    foreach($o['photos']??[] as $p)$add($p,$o);
+                    if(count($r['media'])>=6&&$commercial)break;
+                }
+                if($r['media'])break;
+            }
+        }
+        $r['photo_grades']=array_replace($grades,$r['photo_grades']??[]);
         return $r;
     }
+
 }
 class GrassguideProviderException extends RuntimeException
 {

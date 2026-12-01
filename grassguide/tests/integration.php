@@ -95,5 +95,6 @@ require __DIR__.'/taxonomy.php';
 
 require __DIR__.'/play_billing.php';
 require __DIR__.'/media_view.php';
+require __DIR__.'/name_fallback.php';
 
 ob_end_flush();

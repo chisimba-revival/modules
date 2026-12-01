@@ -282,17 +282,22 @@ class grassguidestore extends dbTable
     public function queueEnrichment(): int
     {
         return $this->transaction(function () {
-            $count=0;$now=gmdate('Y-m-d H:i:s');$stale=gmdate('Y-m-d H:i:s',time()-30*86400);
+            $count=0;$providerDue=[];$now=gmdate('Y-m-d H:i:s');$stale=gmdate('Y-m-d H:i:s',time()-30*86400);
             foreach($this->all() as $row) {
                 $data=json_decode($row['payload'],true);if(($data['state'] ?? '')==='archived')continue;
                 foreach(array_keys(grassguideproviders::HOSTS) as $provider) {
+                    $providerDue[$provider]??=max($now,(string)($this->selectExactPrepared('SELECT MAX(due_at) AS due_at FROM tbl_grassguide_jobs WHERE provider=? AND due_at>? AND last_error LIKE ?',[$provider,$now,'%provider paused%'])[0]['due_at']??''));
+                    $due=$providerDue[$provider];
                     $id=md5($row['id'].':'.$provider);
                     // No reset of active/retry jobs: their provider cooldown must survive clicks.
                     $old=$this->selectExactPrepared('SELECT * FROM tbl_grassguide_jobs WHERE id=?',[$id])[0] ?? null;
+                    $cached=$old?json_decode($old['result_json'],true):[];
+                    $newMatcher=in_array($provider,['kew','grassbase','wikipedia','inaturalist'],true)&&($cached['matching_version']??0)!==grassguideproviders::MATCHING_VERSION;
+                    $newNames=in_array($provider,['grassbase','wikipedia','inaturalist'],true)&&($cached['name_key']??'')!==grassguideproviders::nameKey(grassguideservice::unpack($row));
                     if(!$old) {
-                        $count+=$this->executeExactPrepared('INSERT IGNORE INTO tbl_grassguide_jobs (id,species_id,provider,status,due_at,updated_at,attempts,result_json,last_error) VALUES (?,?,?,\'queued\',?,?,0,\'{}\',\'\')',[$id,$row['id'],$provider,$now,$now]);
-                    } elseif(in_array($old['status'],['done','unmatched'],true) && ($old['updated_at']<$stale || ($provider==='inaturalist' && $old['status']==='done' && !isset(json_decode($old['result_json'],true)['photo_grades'])) || ($provider==='grassbase' && !array_key_exists('key_features',json_decode($old['result_json'],true)['fields']??[]) && $old['status']==='done'))) {
-                        $count+=$this->executeExactPrepared('UPDATE tbl_grassguide_jobs SET status=\'queued\',due_at=?,attempts=0,last_error=\'\' WHERE id=? AND status=? AND updated_at=?',[$now,$id,$old['status'],$old['updated_at']]);
+                        $count+=$this->executeExactPrepared('INSERT IGNORE INTO tbl_grassguide_jobs (id,species_id,provider,status,due_at,updated_at,attempts,result_json,last_error) VALUES (?,?,?,\'queued\',?,?,0,\'{}\',\'\')',[$id,$row['id'],$provider,$due,$now]);
+                    } elseif(in_array($old['status'],['done','unmatched'],true) && ($newMatcher || $newNames || ($cached['name']??'')!==$row['scientific_name'] || $old['updated_at']<$stale || ($provider==='inaturalist' && $old['status']==='done' && !isset(json_decode($old['result_json'],true)['photo_grades'])) || ($provider==='grassbase' && !array_key_exists('key_features',json_decode($old['result_json'],true)['fields']??[]) && $old['status']==='done'))) {
+                        $count+=$this->executeExactPrepared('UPDATE tbl_grassguide_jobs SET status=\'queued\',due_at=?,attempts=0,last_error=\'\' WHERE id=? AND status=? AND updated_at=?',[$due,$id,$old['status'],$old['updated_at']]);
                     }
                 }
             }
@@ -351,7 +356,7 @@ class grassguidestore extends dbTable
                     $previous=$data['_imported_values'][$key] ?? null;
                     $empty=($data[$key] ?? '')==='' || ($data[$key] ?? [])===[];
                     $ownedUnchanged=$owner!==null && ($data[$key] ?? null)===$previous;
-                    $preferred=$provider==='grassbase' && in_array($owner,['wikipedia','gbif'],true) && in_array($key,['description','diagnostic','heads','awns','trait_source'],true);
+                    $preferred=$provider==='grassbase' && in_array($owner,['wikipedia','gbif'],true) && in_array($key,['description','diagnostic','key_features','heads','awns','trait_source'],true);
                     if(!$empty && !($ownedUnchanged && ($owner===$provider || $preferred)))continue;
                     $data[$key]=$value;$data['_imported_values'][$key]=$value;$data['_field_sources'][$key]=$result['sources'][$key];
                 }
