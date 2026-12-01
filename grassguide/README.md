@@ -525,3 +525,11 @@ the loaded values so undoing an edit clears the warning. Inline view saves retai
 their own pending/failure protection. Refreshed CSRF tokens reach every page form.
 Browser checked: save species with images selected, genuine edit status, restored
 values clearing status, and selections leaving the page clean. JavaScript syntax passed.
+
+0.040 separates the neutral selected-file count from upload failures. Client checks
+report the actual over-limit count, oversized filename, total batch size and caption
+counts. Files are read before sending; an unreadable file is named and the user is
+instructed to clear/reselect without losing captions. Checked bytes are submitted
+as blobs, avoiding later disk changes during upload. Server validation stays intact.
+Browser checked: 14-file selection, 2 photos/1 caption, selected file moved on disk,
+retained captions and successful two-photo recovery to the species cards.

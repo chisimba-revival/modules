@@ -31,6 +31,20 @@
         const update=()=>{const url=select.selectedOptions[0]?.dataset.imageUrl;image.hidden=!url;if(url)image.src=url;else image.removeAttribute('src');};
         select.addEventListener('change',update);update();
     });
+    const uploadProblem = (form, checkCaptions = false) => {
+        const files = [...form.querySelector('[data-photo-files]').files];
+        if (files.length > 10) return labels.dataset.photoTooMany.replace('%s', files.length);
+        const oversized = files.find(file => file.size > 10485760);
+        if (oversized) return labels.dataset.photoTooLarge.replace('%s', oversized.name);
+        if (files.reduce((total, file) => total + file.size, 0) > 41943040) return labels.dataset.photoBatchLarge;
+        if (checkCaptions) {
+            const captions = form.elements.captions.value.trim().split(/\r\n|\r|\n/);
+            const count = captions.filter(caption => caption.trim()).length;
+            if (captions.length !== files.length || count !== files.length)
+                return labels.dataset.photoCaptionMismatch.replace('%s', files.length).replace('%s', count);
+        }
+        return '';
+    };
     const dirty = new Set();
     // Serialise card saves so each request uses the latest session CSRF token.
     let viewQueue = Promise.resolve();
@@ -86,7 +100,10 @@
             urls.forEach(url => URL.revokeObjectURL(url)); urls = [];
             previews.replaceChildren();
             clear.disabled = !input.files.length;
-            input.form.querySelector('[data-photo-selection-status]').textContent = input.files.length ? labels.dataset.photoSelected.replace('%s', input.files.length) : '';
+            const selectionStatus = input.form.querySelector('[data-photo-selection-status]');
+            selectionStatus.hidden = false;
+            selectionStatus.textContent = input.files.length ? labels.dataset.photoSelected.replace('%s', input.files.length) : '';
+            input.setCustomValidity(uploadProblem(input.form));
             [...input.files].forEach((file, index) => {
                 const item = document.createElement('article');
                 item.className = 'chisimba-form-card chisimba-form-card--wide';
@@ -141,13 +158,14 @@
                 status.scrollIntoView({block: 'center'});
             }
         };
-        if (isUpload) form.addEventListener('invalid', () => setStatus(labels.dataset.uploadInvalid), true);
+        if (isUpload) form.addEventListener('invalid', () => setStatus(uploadProblem(form) || labels.dataset.uploadInvalid, true), true);
         const changed = event => {
             if (event.target.closest('[data-media-view]') || selectionOnly) return;
             if (form.dataset.busy === '1') return;
             if (formState() === originalState) dirty.delete(form);
             else dirty.add(form);
-            setStatus(dirty.has(form) ? labels.dataset.unsaved : '');
+            const problem = isUpload ? uploadProblem(form) : '';
+            setStatus(problem || (dirty.has(form) ? labels.dataset.unsaved : ''), Boolean(problem));
             if (new URL(form.action).searchParams.get('action') === 'savecontact') {
                 document.querySelectorAll('[data-grass-form]').forEach(other => {
                     if (new URL(other.action).searchParams.get('action') !== 'queuepermission') return;
@@ -163,6 +181,11 @@
         form.addEventListener('submit', async event => {
             event.preventDefault();
             if (form.dataset.busy === '1' || form.dataset.draftDirty === '1') return;
+            if (isUpload) {
+                const problem = uploadProblem(form, true);
+                if (problem) { setStatus(problem, true); return; }
+                form.querySelector('[data-photo-selection-status]').hidden = true;
+            }
             form.dataset.busy = '1';
             const buttons = [...form.querySelectorAll('button[type="submit"]')];
             const body = new FormData(form);
@@ -177,6 +200,17 @@
             if (isUpload) buttons.forEach(button => { button.textContent = labels.dataset.uploadBusy; });
             setStatus(isUpload ? labels.dataset.uploadBusy : labels.dataset.saving);
             try {
+                if (isUpload) {
+                    // Read before sending: deleted/moved files otherwise look like network errors.
+                    // Submit the checked bytes so later disk changes cannot invalidate this batch.
+                    body.delete('photos[]');
+                    for (const file of form.querySelector('[data-photo-files]').files) {
+                        let bytes;
+                        try { bytes = await file.arrayBuffer(); }
+                        catch (_) { setStatus(labels.dataset.photoUnreadable.replace('%s', file.name), true); return; }
+                        body.append('photos[]', new Blob([bytes], {type: file.type}), file.name);
+                    }
+                }
                 const response = await fetch(form.action, {method: 'POST', body, credentials: 'same-origin', headers: {'Accept': 'application/json'}});
                 const data = await response.json();
                 if (typeof data.csrf === 'string') document.querySelectorAll('[name="csrf_token"]').forEach(input => { input.value = data.csrf; });
