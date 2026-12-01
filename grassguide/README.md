@@ -513,3 +513,8 @@ first. It verifies the observation taxon, exact photo ID, individual photo licen
 flags/visibility and attribution. It retains observation provenance and respects
 archived/excluded photographs and the per-species NC block. Available photographs
 are not necessarily eligible; unknown rights and uncertain matches remain omitted.
+
+0.038 brings failed-save messages into keyboard focus and view. Successful photo
+uploads return directly to the species image-card section for inline view selection.
+Browser checked with a real multipart fixture upload, then a rejected caption count;
+success navigated without an unsaved warning, failure retained the batch and message.
