@@ -20,7 +20,7 @@ ggCheck($rights->target($target)['stale'],'View edit does not renew stale permis
 foreach(['GET','POST'] as $method){$_GET=['action'=>'savemediaview','id'=>$viewMedia['id'],'species_id'=>$viewSpecies['id']];$_POST=[];$_SERVER['REQUEST_METHOD']=$method;http_response_code(200);$c=new grassguide();$c->dispatch();ggCheck(http_response_code()===($method==='GET'?405:403),'Inline write enforces method and CSRF');}
 $_GET=['action'=>'edit','id'=>$viewSpecies['id']];$_POST=[];$_SERVER['REQUEST_METHOD']='GET';http_response_code(200);$c=new grassguide();$tpl=$c->dispatch();ob_start();$c->render($tpl);$viewHtml=ob_get_clean();
 ggCheck(str_contains($viewHtml,'data-media-view')&&str_contains($viewHtml,'view-'.$viewMedia['id'])&&!preg_match('/mod_grassguide_[a-z_]+/',$viewHtml),'Image card renders unique selector and registered text');
-foreach(['node','internode'] as $role){
+foreach(['node','internode','roots'] as $role){
     $current=$service->mediaOne($viewMedia['id']);
     $saved=$service->saveMediaView($viewSpecies['id'],$viewMedia['id'],['revision'=>(string)$current['revision'],'role'=>$role]);
     ggCheck($saved['role']===$role&&str_contains($viewHtml,'value="'.$role.'"'),'Stem view is selectable and persists');
