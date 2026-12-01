@@ -534,5 +534,5 @@ as blobs, avoiding later disk changes during upload. Server validation stays int
 Browser checked: 14-file selection, 2 photos/1 caption, selected file moved on disk,
 retained captions and successful two-photo recovery to the species cards.
 
-0.041 adds Node and Internode to the shared diagnostic-view choices used by image
-cards and the media editor. Both values persist through the existing validated save.
+0.041 adds Node, Internode and Roots to the shared diagnostic-view choices used by image
+cards and the media editor. All three values persist through the existing validated save.
