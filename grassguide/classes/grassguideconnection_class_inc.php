@@ -13,7 +13,10 @@ class grassguideconnection extends dbTable
         if((int)$this->selectExactPrepared('SELECT COUNT(*) AS n FROM tbl_grassguide_connections')[0]['n']>=5000)throw new DomainException('connection_limit');
         $id=bin2hex(random_bytes(16));$code=(string)random_int(100000,999999);
         $this->executeExactPrepared('INSERT INTO tbl_grassguide_connections (id,secret_hash,display_code,request_hash,expires_at) VALUES (?,?,?,?,?)',[$id,hash('sha256',$secret),$code,$request,gmdate('Y-m-d H:i:s',time()+600)]);
-        return ['id'=>$id,'code'=>$code,'expires_in'=>600,'interval'=>5,'url'=>$this->uri(['action'=>'connect','id'=>$id],'grassguide')];
+        $url=$this->uri(['action'=>'connect','id'=>$id],'grassguide');
+        // Security's normal login/MFA flow accepts only a local return path.
+        $return=(parse_url($url,PHP_URL_PATH)?:'/index.php').'?'.parse_url($url,PHP_URL_QUERY);
+        return ['id'=>$id,'code'=>$code,'expires_in'=>600,'interval'=>5,'url'=>$this->uri(['action'=>'connect','id'=>$id,'return_to'=>$return],'grassguide')];
     }
     public function pending(string $id): array
     {

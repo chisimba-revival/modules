@@ -39,6 +39,7 @@ $failed=false;try{$verify($rollback);}catch(Throwable $e){$failed=true;}$play->e
 $client->replies[$rollback]=$reply;$r=$verify($rollback);$client->fail=true;try{$play->acknowledge($r['id']);}catch(DomainException $e){}ggCheck($premium->entitlement($owner)['premium'],'Acknowledgement outage retains durable grant for retry');$client->fail=false;$play->acknowledge($r['id']);
 // Non-admin account connection uses normal authenticated website approval and a separate polling secret.
 $secret=str_repeat('d',64);$start=$connections->begin($secret,'192.0.2.1');ggCheck(!str_contains($start['url'],$secret)&&$connections->poll($start['id'],$secret)['pending'],'Public approval URL contains no polling credential');
+parse_str(parse_url($start['url'],PHP_URL_QUERY),$approvalQuery);ggCheck(str_starts_with($approvalQuery['return_to']??'','/')&&str_contains($approvalQuery['return_to'],$start['id']),'Login returns to the exact local approval request');
 ggReject(fn()=>$connections->poll($start['id'],str_repeat('e',64)),'connection_expired');
 $user->admin=false;$connections->approve($start['id']);$connected=$connections->poll($start['id'],$secret);ggCheck($premium->response('GET',$connected['key'])['status']===200,'Ordinary signed-in user can approve app connection');ggReject(fn()=>$connections->poll($start['id'],$secret),'connection_expired');$user->admin=true;
 $user->logged=false;$start=$connections->begin(str_repeat('f',64),'192.0.2.2');ggReject(fn()=>$connections->approve($start['id']),'forbidden');$user->logged=true;
