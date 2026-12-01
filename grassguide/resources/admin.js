@@ -127,7 +127,18 @@
         const uploadState = () => JSON.stringify([...new FormData(form)].filter(([key]) => key !== 'csrf_token').map(([key,value]) =>
             [key, typeof value === 'string' ? value : value.name ? [value.name,value.size,value.lastModified] : null]));
         const originalUpload = isUpload ? uploadState() : null;
-        const setStatus = message => form.querySelectorAll('[data-save-status]').forEach(status => { status.textContent = message; });
+        const setStatus = (message, failed = false) => {
+            form.querySelectorAll('[data-save-status]').forEach(status => {
+                status.textContent = message;
+                status.setAttribute('role', failed ? 'alert' : 'status');
+            });
+            if (failed) {
+                const status = form.querySelector('[data-save-status]');
+                status.tabIndex = -1;
+                status.focus();
+                status.scrollIntoView({block: 'center'});
+            }
+        };
         if (isUpload) form.addEventListener('invalid', () => setStatus(labels.dataset.uploadInvalid), true);
         const changed = event => {
             if (event.target.closest('[data-media-view]')) return;
@@ -168,7 +179,7 @@
                 const data = await response.json();
                 if (typeof data.csrf === 'string') form.elements.csrf_token.value = data.csrf;
                 if (typeof data.message !== 'string' || typeof data.ok !== 'boolean') throw new Error('Unexpected response');
-                setStatus(data.message);
+                setStatus(data.message, !data.ok || !response.ok);
                 if (data.ok && response.ok) {
                     saved = true;
                     dirty.delete(form);
@@ -181,6 +192,10 @@
                         destination.searchParams.set('contributor', body.get('id'));
                     } else if (['uploadphotos', 'resumenc'].includes(action)) {
                         destination.searchParams.set('action', action === 'uploadphotos' ? 'edit' : 'photos');
+                        if (action === 'uploadphotos') {
+                            destination.searchParams.set('id', body.get('id'));
+                            destination.hash = 'grassguide-media';
+                        }
                     } else if (['saverights', 'savepolicy'].includes(action)) {
                         destination.searchParams.set('action', action === 'saverights' ? 'rightstask' : 'rights');
                         if (body.has('target')) destination.searchParams.set('target', body.get('target'));
@@ -190,7 +205,7 @@
                     window.location.assign(destination.href);
                 }
             } catch (_) {
-                setStatus(labels.dataset.failed);
+                setStatus(labels.dataset.failed, true);
             } finally {
                 if (!saved) {
                     controls.forEach(control => { control.disabled = false; });
