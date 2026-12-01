@@ -471,3 +471,18 @@ The versioned regional plan also runs on fresh imports. POWO reconciliation and
 provider refreshes preserve this editorial exception. Broad-concept GrassBase
 text is not imported for these profiles; matching GBIF synonym records are
 rejected. Future changes to this policy require a reviewed, versioned plan.
+
+## Google Play preparation (0.033)
+
+A free download can connect a KengaLearn account through browser approval and
+buy/restore an annual subscription through Android Play Billing. The shared
+Payment Service verifies receipts and maintains entitlement coverage; manual
+lifetime grants remain independent. Public purchase endpoints accept only the
+existing scoped app credentials, never a submitted user ID. Browser approval
+uses the normal signed-in user and session CSRF protection.
+
+Checkout defaults to **off** (`GRASS_PLAY_ENABLED=FALSE`). Configure the product
+`grass_premium` and annual base plan `annual`, server credentials and the shared
+receipt worker before enabling it for licence testing. See
+`../payment-service/GOOGLE_PLAY.md` and the app's `GOOGLE_PLAY_SETUP.md`.
+The admin Premium page reports setup readiness without exposing credentials.

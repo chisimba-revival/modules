@@ -2,6 +2,7 @@
 if(empty($GLOBALS['kewl_entry_point_run']))die('No direct access');
 $premium=$this->getObject('grassguidepremium','grassguide');
 $status=$premium->entitlement($s->actor());
+$play=$this->getObject('grassguidebilling','grassguide')->configuration();echo '<p class="chisimba-notice">'.$t($play['enabled']?'play_ready':'play_not_ready').'</p>';
 echo '<section class="chisimba-form-card chisimba-form-card--wide chisimba-flow"><h2>'.$t('premium_access').'</h2>';
 if(!$status['premium']){echo '<p>'.$t('premium_required').'</p></section>';return;}
 echo '<p>'.$t($status['lifetime']?'premium_lifetime':'premium_active').'</p><p>'.$t('premium_intro').'</p><p>'.$t('premium_offline').'</p>';

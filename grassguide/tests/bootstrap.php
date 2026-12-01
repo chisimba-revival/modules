@@ -78,10 +78,10 @@ $GLOBALS['objects']['grassguidephotos']=new grassguidephotos();
 require_once '/framework/app/core_modules/security/classes/tokenauthservice_class_inc.php';
 require_once '/shared-modules/entitlement-service/classes/entitlementservice_class_inc.php';
 require_once '/shared-modules/account-event-service/classes/accounteventservice_class_inc.php';
-foreach(['tokenauthservice'=>new TokenAuthService(),'entitlementservice'=>new entitlementservice(),'accounteventservice'=>new accounteventservice()] as $name=>$object){
+foreach(['grassguideconnection'=>new grassguideconnection(),'tokenauthservice'=>new TokenAuthService(),'entitlementservice'=>new entitlementservice(),'accounteventservice'=>new accounteventservice()] as $name=>$object){
     (new ReflectionProperty(dbTable::class,'_db'))->setValue($object,$db);
     $object->dbLayer='PDO';$object->dbType='mysqli';$object->_serverName='fixture';
-    $object->_tableName=['tokenauthservice'=>'tbl_rest_api_keys','entitlementservice'=>'tbl_entitlement_service_grants','accounteventservice'=>'tbl_account_event_service_events'][$name];
+    $object->_tableName=['grassguideconnection'=>'tbl_grassguide_connections','tokenauthservice'=>'tbl_rest_api_keys','entitlementservice'=>'tbl_entitlement_service_grants','accounteventservice'=>'tbl_account_event_service_events'][$name];
     $GLOBALS['objects'][$name]=$object;
 }
 $GLOBALS['objects']['userservice']=new class {
@@ -91,3 +91,7 @@ $GLOBALS['objects']['userservice']=new class {
 $GLOBALS['objects']['entitlementservice']->objUsers=$GLOBALS['objects']['userservice'];
 $GLOBALS['objects']['entitlementservice']->objEvents=$GLOBALS['objects']['accounteventservice'];
 $GLOBALS['objects']['grassguidepremium']=new grassguidepremium();
+
+require_once '/shared-modules/payment-service/classes/googleplayclient_class_inc.php';
+$GLOBALS['objects']['googleplayclient']=new googleplayclient();
+$GLOBALS['objects']['grassguidebilling']=new grassguidebilling();
