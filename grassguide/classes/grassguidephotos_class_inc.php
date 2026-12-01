@@ -34,6 +34,30 @@ class grassguidephotos extends ChisimbaObject
         if(!$allowed)throw new DomainException('missing');
         $this->premiumMedia=$id;try{return $this->read($id);}finally{$this->premiumMedia=null;}
     }
+    /** Private replacement-progress report; stored-file bindings identify uploads, not credits or URLs. */
+    public function report(): array
+    {
+        $this->service()->guard();
+        $this->getObject('grassguiderights','grassguide');
+        $rows=[];
+        foreach($this->service()->all() as $species)$rows[$species['id']]=[
+            'id'=>$species['id'],'name'=>$species['scientific_name'],'state'=>$species['state'],
+            'blocked'=>!empty($species['_block_nc_images']),'active'=>0,'inactive'=>0,'nc'=>0,'licences'=>[]
+        ];
+        foreach($this->store()->mediaAll() as $raw){
+            $m=grassguideservice::unpack($raw);
+            if($m['kind']!=='image'||!isset($rows[$m['species_id']]))continue;
+            $row=&$rows[$m['species_id']];
+            if($m['state']==='active'&&grassguiderights::licence($m['licence'])==='nc')$row['nc']++;
+            if(!empty($m['_file_id'])){
+                $status=$m['state']==='active'?'active':'inactive';$row[$status]++;
+                $row['licences'][$m['licence']][$status]=($row['licences'][$m['licence']][$status]??0)+1;
+            }
+            unset($row);
+        }
+        foreach($rows as &$row)ksort($row['licences']);unset($row);
+        return array_values(array_filter($rows,fn($row)=>$row['active']+$row['inactive']>0||$row['blocked']));
+    }
     public static function captions(string $text,int $count): array
     {
         $values=preg_split('/\r\n|\r|\n/',trim($text));

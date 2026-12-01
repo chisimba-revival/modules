@@ -173,6 +173,7 @@ class grassguidestore extends dbTable
     }
     public function all(): array { return $this->selectExactPrepared('SELECT * FROM tbl_grassguide_species ORDER BY scientific_name'); }
     public function one(string $id): ?array { return $this->selectExactPrepared('SELECT * FROM tbl_grassguide_species WHERE id=?', [$id])[0] ?? null; }
+    public function mediaAll(): array { return $this->selectExactPrepared('SELECT * FROM tbl_grassguide_media ORDER BY species_id,created_at,id'); }
     public function mediaFor(string $id): array { return $this->selectExactPrepared('SELECT * FROM tbl_grassguide_media WHERE species_id=? ORDER BY created_at,id', [$id]); }
     public function mediaOne(string $id): ?array { return $this->selectExactPrepared('SELECT * FROM tbl_grassguide_media WHERE id=?', [$id])[0] ?? null; }
     public function history(string $id): array { return $this->selectExactPrepared('SELECT actor,action,created_at FROM tbl_grassguide_audit WHERE species_id=? ORDER BY created_at DESC,id DESC LIMIT 20', [$id]); }
