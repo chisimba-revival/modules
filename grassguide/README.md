@@ -492,3 +492,24 @@ Photo management (0.034): species editing separates device uploads, external ima
 0.035 adds an administrator-only Uploaded photo report: stored-file uploads by species, active/inactive counts and actual licences, future NC import blocking and remaining active NC images, with species edit links.
 
 0.036 adds immediately saved image-card view selectors, with progress/error feedback and explicit retry. Changes preserve the image, provenance and current permission evidence; stale permissions remain stale. Revision checks protect concurrent edits and removal selections are updated after saving.
+
+## Automatic source fallback (0.037)
+
+The normal enrichment worker discovers newly added species. It now retries cached
+results after a matching-version change, a rename, or newly confirmed Kew synonyms,
+while retaining provider cooldowns. No per-species operator intervention is needed.
+Only confirmed taxonomy names are searched; free-text editorial synonyms, genus
+redirects, ambiguous matches and regional Eragrostis concept lumping are rejected.
+GrassBase still uses the versioned licensed subset; synonym fallback can recover an
+unambiguous entry already present there, but cannot create a missing source record.
+Wikipedia can supply attributed morphology sentences from a lead without a separate
+Description heading. These are source excerpts, not a definitive identification key.
+GrassBase highlights take precedence over unchanged Wikipedia highlights.
+
+iNaturalist lookup includes scientific synonyms. Where the selected taxon gallery
+has no eligible photos or lacks commercially licensed photographs, the worker also
+checks a bounded page of Research Grade observations, trying CC0/CC BY/CC BY-SA
+first. It verifies the observation taxon, exact photo ID, individual photo licence,
+flags/visibility and attribution. It retains observation provenance and respects
+archived/excluded photographs and the per-species NC block. Available photographs
+are not necessarily eligible; unknown rights and uncertain matches remain omitted.
