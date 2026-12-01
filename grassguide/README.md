@@ -486,3 +486,5 @@ Checkout defaults to **off** (`GRASS_PLAY_ENABLED=FALSE`). Configure the product
 receipt worker before enabling it for licence testing. See
 `../payment-service/GOOGLE_PLAY.md` and the app's `GOOGLE_PLAY_SETUP.md`.
 The admin Premium page reports setup readiness without exposing credentials.
+
+Photo management (0.034): species editing separates device uploads, external image/YouTube links, and existing-media management into three shared form cards. Labels explain each action without relative above/below references.
