@@ -533,3 +533,6 @@ instructed to clear/reselect without losing captions. Checked bytes are submitte
 as blobs, avoiding later disk changes during upload. Server validation stays intact.
 Browser checked: 14-file selection, 2 photos/1 caption, selected file moved on disk,
 retained captions and successful two-photo recovery to the species cards.
+
+0.041 adds Node and Internode to the shared diagnostic-view choices used by image
+cards and the media editor. Both values persist through the existing validated save.
