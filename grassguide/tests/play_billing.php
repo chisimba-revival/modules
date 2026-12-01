@@ -1,0 +1,49 @@
+<?php
+/** Shared payment storage and entitlement transactions, exercised with real PDO and synthetic Google replies. */
+require_once '/shared-modules/payment-service/classes/googleplayservice_class_inc.php';
+$tableIndexes=[];include '/shared-modules/payment-service/sql/tbl_payment_google_play.sql';$schema->createTable($tablename,$fields,$options);foreach($tableIndexes as $name=>$index)$schema->createIndex($tablename,$name,$index);
+putenv('GOOGLE_PLAY_STORAGE_KEY='.base64_encode(random_bytes(32)));
+$play=new googleplayservice();$connections=new grassguideconnection();
+foreach([$play,$connections] as $object){(new ReflectionProperty(dbTable::class,'_db'))->setValue($object,$db);$object->dbLayer='PDO';$object->dbType='mysqli';$object->_serverName='fixture';}
+$play->_tableName='tbl_payment_google_play';$connections->_tableName='tbl_grassguide_connections';
+$GLOBALS['objects']['googleplayservice']=$play;$GLOBALS['objects']['grassguideconnection']=$connections;
+$client=new class extends googleplayclient {
+ public array $replies=[];public int $acks=0;public bool $fail=false;
+ public function configured(): bool{return true;}
+ public function subscription(string $package,string $token): array{if($this->fail)throw new DomainException('play_verification_unavailable');return $this->replies[$token];}
+ public function acknowledge(string $package,string $product,string $token): void{if($this->fail)throw new DomainException('play_verification_unavailable');$this->acks++;}
+};$GLOBALS['objects']['googleplayclient']=$client;
+$package='org.chisimba.lowveldgrasses';$product='grass_premium';$plan='annual';$token='synthetic-purchase-token';$owner='fixture-other';$spec=['entitlement_type'=>'premium','resource_type'=>'app','resource_id'=>'lowveld-grasses'];
+$reply=['subscriptionState'=>'SUBSCRIPTION_STATE_ACTIVE','acknowledgementState'=>'ACKNOWLEDGEMENT_STATE_PENDING','externalAccountIdentifiers'=>['obfuscatedExternalAccountId'=>$play->accountId($package,$owner)],'lineItems'=>[['productId'=>$product,'expiryTime'=>gmdate('c',time()+365*86400),'offerDetails'=>['basePlanId'=>$plan]]]];
+$client->replies[$token]=$reply;
+$verify=fn($t=null,$u=null)=>$play->verify($u??$owner,$package,$product,$plan,$t??$token,$spec);
+$before=$grants->activeForUser('fixture-admin');$r=$verify();ggCheck($premium->entitlement($owner)['premium']&&$r['active']&&$client->acks===0,'Server verification grants before acknowledgement');
+$stored=$play->selectExactPrepared('SELECT * FROM tbl_payment_google_play WHERE id=?',[$r['id']])[0];ggCheck(!str_contains($stored['ciphertext'],$token),'Token encrypted at rest');
+$play->acknowledge($r['id']);$play->acknowledge($r['id']);ggCheck($client->acks===1,'Acknowledgement idempotent');
+$count=count($grants->activeForUser($owner));$verify();ggCheck(count($grants->activeForUser($owner))===$count,'Receipt replay cannot double grant');
+ggReject(fn()=>$verify($token,'fixture-admin'),'purchase_account_mismatch');
+foreach(['SUBSCRIPTION_STATE_CANCELED','SUBSCRIPTION_STATE_IN_GRACE_PERIOD'] as $state){$client->replies[$token]['subscriptionState']=$state;ggCheck($verify()['active'],'Paid cancellation/grace keeps access');}
+$client->replies[$token]['subscriptionState']='SUBSCRIPTION_STATE_ON_HOLD';ggCheck(!$verify()['active']&&!$premium->entitlement($owner)['premium'],'Payment hold revokes only Play access');
+ggCheck($grants->activeForUser('fixture-admin')===$before,'Independent lifetime grant unchanged');
+$client->replies[$token]=$reply;ggCheck($verify()['active'],'Payment recovery grants again at same expiry');
+$client->replies[$token]['lineItems'][0]['expiryTime']=gmdate('c',time()+366*86400);ggCheck($verify()['active']&&count($grants->activeForUser($owner))===1,'Renewal replaces coverage without duplicate active grants');
+$second='synthetic-replacement-token';$client->replies[$second]=$reply+['linkedPurchaseToken'=>$token];$verify($second);ggReject(fn()=>$verify(),'purchase_replaced');ggCheck(count($grants->activeForUser($owner))===1,'Linked replacement invalidates old token grant');
+$client->replies[$second]['subscriptionState']='SUBSCRIPTION_STATE_EXPIRED';$client->replies[$second]['lineItems'][0]['expiryTime']=gmdate('c',time()-1);ggCheck(!$verify($second)['active']&&!$premium->entitlement($owner)['premium'],'Expiry removes Play access');
+$bad='synthetic-invalid-token';$client->replies[$bad]=$reply;$client->replies[$bad]['externalAccountIdentifiers']=[];
+$n=count($play->selectExactPrepared('SELECT id FROM tbl_payment_google_play'));ggReject(fn()=>$verify($bad),'purchase_account_mismatch');ggCheck(count($play->selectExactPrepared('SELECT id FROM tbl_payment_google_play'))===$n,'Invalid receipt rolls back claim');
+$client->replies[$bad]=$reply;$client->replies[$bad]['lineItems'][0]['productId']='another_product';ggReject(fn()=>$verify($bad),'purchase_product_mismatch');
+$client->replies[$bad]=$reply;$client->replies[$bad]['lineItems'][0]['expiryTime']='not-a-date';ggReject(fn()=>$verify($bad),'purchase_expiry_invalid');
+$client->replies[$bad]=$reply;$client->replies[$bad]['subscriptionState']='SUBSCRIPTION_STATE_PENDING';unset($client->replies[$bad]['lineItems'][0]['expiryTime']);ggCheck(!$verify($bad)['active'],'Pending payment never grants');
+$rollback='synthetic-rollback-token';$client->replies[$rollback]=$reply;$play->executeExactPrepared("CREATE TRIGGER play_fail_grant BEFORE UPDATE ON tbl_payment_google_play FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='fixture'");
+$failed=false;try{$verify($rollback);}catch(Throwable $e){$failed=true;}$play->executeExactPrepared('DROP TRIGGER play_fail_grant');ggCheck($failed&&!$premium->entitlement($owner)['premium'],'Receipt failure rolls entitlement back');
+$client->replies[$rollback]=$reply;$r=$verify($rollback);$client->fail=true;try{$play->acknowledge($r['id']);}catch(DomainException $e){}ggCheck($premium->entitlement($owner)['premium'],'Acknowledgement outage retains durable grant for retry');$client->fail=false;$play->acknowledge($r['id']);
+// Non-admin account connection uses normal authenticated website approval and a separate polling secret.
+$secret=str_repeat('d',64);$start=$connections->begin($secret,'192.0.2.1');ggCheck(!str_contains($start['url'],$secret)&&$connections->poll($start['id'],$secret)['pending'],'Public approval URL contains no polling credential');
+ggReject(fn()=>$connections->poll($start['id'],str_repeat('e',64)),'connection_expired');
+$user->admin=false;$connections->approve($start['id']);$connected=$connections->poll($start['id'],$secret);ggCheck($premium->response('GET',$connected['key'])['status']===200,'Ordinary signed-in user can approve app connection');ggReject(fn()=>$connections->poll($start['id'],$secret),'connection_expired');$user->admin=true;
+$user->logged=false;$start=$connections->begin(str_repeat('f',64),'192.0.2.2');ggReject(fn()=>$connections->approve($start['id']),'forbidden');$user->logged=true;
+$api=$GLOBALS['objects']['grassguidebilling'];ggCheck($api->response('verifypurchase','POST','bad','{}','192.0.2.1')['status']===401,'Purchase verification authenticates caller');ggCheck($api->response('verifypurchase','GET','','{}','192.0.2.1')['status']===405,'Receipt verification is POST only');
+$disabled=$api->response('billingconfig','POST',$connected['key'],'{}','192.0.2.1');ggCheck(!json_decode($disabled['body'],true)['enabled'],'Checkout disabled by default');
+$_GET=['action'=>'connect','id'=>$start['id']];$_POST=['csrf_token'=>'bad'];$_SERVER['REQUEST_METHOD']='POST';$controller=new grassguide();$template=$controller->dispatch();ggCheck($template==='connect_tpl.php'&&$controller->vars['connectionError']==='expired','Browser connection requires CSRF');
+$_GET=[];$_POST=[];$_SERVER['REQUEST_METHOD']='GET';
+echo "PASS Play billing: verified states, ownership, product, encrypted receipts, renewal/replay/replacement, rollback, acknowledgement recovery, lifetime preservation and scoped browser connection.\n";

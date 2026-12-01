@@ -4,11 +4,29 @@ if (empty($GLOBALS['kewl_entry_point_run'])) die('No direct access');
 class grassguide extends controller
 {
     public function init() {}
-    public function requiresLogin($action = null) { return ($action ?? $this->param('action','index'))!=='catalogue' && !in_array(($action ?? $this->param('action','index')),['photo','premiumphoto','premiumcatalogue','premiumstatus','checklistsync','sightingssync'],true); }
+    public function requiresLogin($action = null) { return ($action ?? $this->param('action','index'))!=='catalogue' && !in_array(($action ?? $this->param('action','index')),['photo','premiumphoto','premiumcatalogue','premiumstatus','checklistsync','sightingssync','billingconfig','verifypurchase','connectbegin','connectpoll'],true); }
     private function param(string $key, string $default = ''): string { $v=$this->getParam($key,$default); return is_string($v) ? $v : $default; }
     private function csrf() { return $this->getObject('nativeauthwebcomposition','security')->build()['csrf']; }
     public function dispatch($action = null)
     {
+        if(in_array($this->param('action'),['billingconfig','verifypurchase','connectbegin','connectpoll'],true)) {
+            $response=$this->getObject('grassguidebilling','grassguide')->response($this->param('action'),$_SERVER['REQUEST_METHOD']??'',is_string($_SERVER['HTTP_X_API_KEY']??null)?$_SERVER['HTTP_X_API_KEY']:'',file_get_contents('php://input',false,null,0,8193),$_SERVER['REMOTE_ADDR']??'unknown');
+            http_response_code($response['status']);foreach($response['headers'] as $name=>$value)header($name.': '.$value);echo $response['body'];exit;
+        }
+        if($this->param('action')==='connect') {
+            header('Cache-Control: no-store');header('Referrer-Policy: no-referrer');
+            if(!$this->getObject('user','security')->isLoggedIn()){http_response_code(403);return 'denied_tpl.php';}
+            $error='';$approved=false;$connection=null;
+            try {
+                $connection=$this->getObject('grassguideconnection','grassguide')->pending($this->param('id'));
+                if(($_SERVER['REQUEST_METHOD']??'')==='POST') {
+                    if(!$this->csrf()->consume('grassguide-connect',$this->param('csrf_token')))throw new DomainException('expired');
+                    $this->getObject('grassguideconnection','grassguide')->approve($this->param('id'));$approved=true;
+                } elseif(($_SERVER['REQUEST_METHOD']??'')!=='GET'){http_response_code(405);throw new DomainException('method');}
+            } catch(DomainException $e){$error=$e->getMessage();}
+            $this->setVar('connection',$connection);$this->setVar('connectionError',$error);$this->setVar('connectionApproved',$approved);$this->setVar('connectionCsrf',$this->csrf()->issueForSession('grassguide-connect'));
+            return 'connect_tpl.php';
+        }
         if($this->param('action','index')==='catalogue') {
             try { $response=$this->getObject('grassguiderights','grassguide')->publicResponse($_SERVER['REQUEST_METHOD']??'',$_SERVER['HTTP_IF_NONE_MATCH']??''); }
             catch(Throwable $e) { error_log('Grass catalogue unavailable ('.get_class($e).').');$response=['status'=>503,'headers'=>['Content-Type'=>'application/json','Cache-Control'=>'no-store','Access-Control-Allow-Origin'=>'*'],'body'=>'{"error":"unavailable"}']; }
