@@ -70,7 +70,7 @@ class grassguide extends controller
         $service=$this->getObject('grassguideservice','grassguide');
         if (!$service->allowed()) { http_response_code(403); return 'denied_tpl.php'; }
         $action=$this->param('action','index');
-        if (!in_array($action,['photoreport','removemediabatch','premium','createpremiumkey','revokepremiumkey','photos','uploadphotos','resumenc','index','setup','edit','membership','setmembership','media','save','savemedia','import','enrich','export','rights','contributors','savecontact','queuepermission','contributorsexport','rightstask','saverights','savepolicy','appexport','commercialpreview'],true)) { http_response_code(404); return 'denied_tpl.php'; }
+        if (!in_array($action,['savemediaview','photoreport','removemediabatch','premium','createpremiumkey','revokepremiumkey','photos','uploadphotos','resumenc','index','setup','edit','membership','setmembership','media','save','savemedia','import','enrich','export','rights','contributors','savecontact','queuepermission','contributorsexport','rightstask','saverights','savepolicy','appexport','commercialpreview'],true)) { http_response_code(404); return 'denied_tpl.php'; }
         if ($action==='contributorsexport') {
             if (!in_array($_SERVER['REQUEST_METHOD']??'',['GET','HEAD'],true)) { http_response_code(405); header('Allow: GET, HEAD'); return 'denied_tpl.php'; }
             $groups=$this->getObject('grassguiderights','grassguide')->ncContributors();
@@ -99,7 +99,7 @@ class grassguide extends controller
             echo json_encode($service->export(),JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES); exit;
         }
         $id=$this->param('id'); $species=$this->param('species_id'); $record=null; $input=null; $error=''; $message='';
-        $write=in_array($action,['removemediabatch','createpremiumkey','revokepremiumkey','uploadphotos','resumenc','savecontact','queuepermission','setmembership','save','savemedia','import','enrich','saverights','savepolicy'],true);
+        $write=in_array($action,['savemediaview','removemediabatch','createpremiumkey','revokepremiumkey','uploadphotos','resumenc','savecontact','queuepermission','setmembership','save','savemedia','import','enrich','saverights','savepolicy'],true);
         if ($write) {
             $input=$_POST;
             try {
@@ -116,6 +116,7 @@ class grassguide extends controller
                 elseif ($action==='setmembership') $record=$service->setMembership($id,$input);
                 elseif ($action==='save') $record=$service->save($id,$input);
                 elseif ($action==='removemediabatch') $record=$service->removeMediaBatch($id,$input);
+                elseif ($action==='savemediaview') $record=$service->saveMediaView($species,$id,$input);
                 elseif ($action==='savemedia') $record=($input['licence']??'')==='copyright'&&($input['state']??'')==='active'?$this->getObject('grassguidephotos','grassguide')->saveCopyrightMedia($species,$id,$input):$service->saveMedia($species,$id,$input);
                 elseif ($action==='enrich') $message=(string)$service->queueEnrichment();
                 else $message=(string)$service->import($this->param('seed_hash'));
@@ -127,6 +128,7 @@ class grassguide extends controller
                 echo json_encode(['ok'=>$error==='','message'=>$error!==''?$r->text($error):(in_array($action,['import','enrich'],true)?sprintf($r->text($action==='enrich'?'enqueued':'imported'),$message):$r->text('saved')),'csrf'=>$this->csrf()->issueForSession('grassguide-admin'),'record'=>$record],JSON_THROW_ON_ERROR); exit;
             }
             if ($error==='' && $action!=='createpremiumkey') {
+                if($action==='savemediaview')return $this->nextAction('edit',['id'=>$species,'saved'=>'1']);
                 if($action==='revokepremiumkey')return $this->nextAction('premium',['saved'=>'1']);
                 if(in_array($action,['uploadphotos','resumenc'],true))return $this->nextAction($action==='uploadphotos'?'edit':'photos',['id'=>$id,'saved'=>'1']);
                 if(in_array($action,['savecontact','queuepermission'],true))return $this->nextAction('contributors',['contributor'=>$id,($action==='queuepermission'?'queued':'saved')=>'1']);
@@ -134,7 +136,8 @@ class grassguide extends controller
                 return $this->nextAction(in_array($action,['import','enrich'],true)?'setup':(in_array($action,['save','setmembership','removemediabatch'],true)?'edit':'media'),['id'=>$id,'species_id'=>$species,'saved'=>'1']);
             }
         }
-        $view=['removemediabatch'=>'edit','createpremiumkey'=>'premium','revokepremiumkey'=>'premium','uploadphotos'=>'photos','resumenc'=>'photos','savecontact'=>'contributors','queuepermission'=>'contributors','setmembership'=>'membership','save'=>'edit','savemedia'=>'media','import'=>'setup','enrich'=>'setup','savepolicy'=>'rights','saverights'=>'rightstask'][$action] ?? $action;
+        if($action==='savemediaview')$id=$species;
+        $view=['savemediaview'=>'edit','removemediabatch'=>'edit','createpremiumkey'=>'premium','revokepremiumkey'=>'premium','uploadphotos'=>'photos','resumenc'=>'photos','savecontact'=>'contributors','queuepermission'=>'contributors','setmembership'=>'membership','save'=>'edit','savemedia'=>'media','import'=>'setup','enrich'=>'setup','savepolicy'=>'rights','saverights'=>'rightstask'][$action] ?? $action;
         if (in_array($view,['photos','edit','membership'],true) && $id!=='') $record=$service->one($id);
         if (in_array($view,['photos','membership'],true) && !$record) { http_response_code(404); return 'denied_tpl.php'; }
         if ($view==='media') {

@@ -490,3 +490,5 @@ The admin Premium page reports setup readiness without exposing credentials.
 Photo management (0.034): species editing separates device uploads, external image/YouTube links, and existing-media management into three shared form cards. Labels explain each action without relative above/below references.
 
 0.035 adds an administrator-only Uploaded photo report: stored-file uploads by species, active/inactive counts and actual licences, future NC import blocking and remaining active NC images, with species edit links.
+
+0.036 adds immediately saved image-card view selectors, with progress/error feedback and explicit retry. Changes preserve the image, provenance and current permission evidence; stale permissions remain stale. Revision checks protect concurrent edits and removal selections are updated after saving.

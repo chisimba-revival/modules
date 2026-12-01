@@ -78,6 +78,28 @@ class grassguideservice extends ChisimbaObject
         $this->store()->excludeMediaBatch($species,$revisions,$this->actor());
         return $this->one($species);
     }
+    /** Change only the view label; retain files, provenance and valid image permissions. */
+    public function saveMediaView(string $species,string $id,array $input): array
+    {
+        $this->guard();$revision=$this->identity($id,$input['revision']??'');
+        $role=grassguideinput::choice($input,'role',grassguideinput::ROLES,false);
+        return $this->store()->transactionWithSavepoint(function()use($species,$id,$revision,$role){
+            $raw=$this->store()->mediaOne($id);
+            if(!$raw||$raw['species_id']!==$species)throw new DomainException('missing');
+            if((int)$raw['revision']!==$revision)throw new DomainException('conflict');
+            $data=json_decode($raw['payload'],true,32,JSON_THROW_ON_ERROR);
+            if($data['kind']!=='image')throw new DomainException('invalid');
+            if($data['role']===$role)return self::unpack($raw);
+            $rights=$this->getObject('grassguiderights','grassguide');$before=$rights->target('media:'.$id);
+            $data['role']=$role;$saved=self::unpack($this->store()->writeMedia($species,$id,$revision,$data,$this->actor()));
+            // A view classification does not change the photograph covered by permission.
+            if($before['task']['revision']&&!$before['stale']){
+                $after=$rights->target('media:'.$id);
+                $rights->saveTask('media:'.$id,array_replace($before['task'],['fingerprint'=>$after['fingerprint']]));
+            }
+            return $saved;
+        });
+    }
     public function saveMedia(string $species, string $id, array $input): array
     {
         $this->guard(); $revision=$this->identity($id,$input['revision'] ?? '');
