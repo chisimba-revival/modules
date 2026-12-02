@@ -1,0 +1,10 @@
+<?php
+$tablename='tbl_payment_play_devices';
+$options=['type'=>'InnoDB','charset'=>'utf8mb4','collate'=>'utf8mb4_unicode_ci'];
+$fields=[
+'id'=>['type'=>'text','length'=>64,'notnull'=>true],
+'package_name'=>['type'=>'text','length'=>191,'notnull'=>true],
+'purchase_id'=>['type'=>'text','length'=>64,'notnull'=>true],
+'updated_at'=>['type'=>'timestamp','notnull'=>true],
+];
+$tableIndexes=['payment_play_device_id'=>['fields'=>['id'=>[]],'unique'=>true]];

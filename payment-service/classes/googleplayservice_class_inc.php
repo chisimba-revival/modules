@@ -22,12 +22,13 @@ class googleplayservice extends dbTable
             if($row['user_id']!==$user||$row['product_id']!==$product||$row['base_plan']!==$plan)throw new DomainException('purchase_account_mismatch');
             if($row['state']==='replaced')throw new DomainException('purchase_replaced');
             $client=$this->getObject('googleplayclient','payment-service');$purchase=$client->subscription($package,$token);
-            $state=self::interpret($purchase,$product,$plan,$this->accountId($package,$user));
+            $purchaseOnly=($grant['purchase_only']??false)===true;
+            $state=self::interpret($purchase,$product,$plan,$purchaseOnly?$grant['account_id']:$this->accountId($package,$user));
             $entitlements=$this->getObject('entitlementservice','entitlement-service');$grantId=$row['grant_id'];$generation=(int)$row['generation'];
             if($grantId&&(!$state['active']||$row['expires_at']!==$state['expires_at'])){
                 $r=$entitlements->revoke($grantId,'google_play_status',['type'=>'service','id'=>'google-play'],$id,false);if(!$r['ok'])throw new RuntimeException('play_revoke_failed');$grantId=null;
             }
-            if($state['active']&&!$grantId){
+            if($state['active']&&!$grantId&&!$purchaseOnly){
                 $generation++;$spec=json_decode($row['grant_spec'],true,16,JSON_THROW_ON_ERROR);
                 $r=$entitlements->grant(['userId'=>$user,'entitlementType'=>$spec['entitlement_type'],'resourceType'=>$spec['resource_type'],'resourceId'=>$spec['resource_id'],'sourceType'=>'google_play','sourceReference'=>$id,'idempotencyKey'=>'play:'.$id.':'.$generation,'correlationId'=>$id,'effectiveAt'=>$now,'expiresAt'=>$state['expires_at'],'grantedByType'=>'service','grantedById'=>'google-play'],false);
                 if(!$r['ok'])throw new RuntimeException('play_grant_failed');$grantId=$r['grantId'];
@@ -36,8 +37,8 @@ class googleplayservice extends dbTable
             if(!empty($purchase['linkedPurchaseToken'])&&$state['active']){
                 $oldId=hash('sha256',$package.':'.$purchase['linkedPurchaseToken']);
                 if($oldId!==$id){$old=$this->selectExactPrepared('SELECT * FROM tbl_payment_google_play WHERE id=? FOR UPDATE',[$oldId])[0]??null;
-                    if($old&&$old['user_id']!==$user)throw new DomainException('purchase_account_mismatch');
-                    if($old&&!empty($old['grant_id'])){$r=$entitlements->revoke($old['grant_id'],'google_play_replaced',['type'=>'service','id'=>'google-play'],$id,false);if(!$r['ok'])throw new RuntimeException('play_revoke_failed');$this->executeExactPrepared('UPDATE tbl_payment_google_play SET grant_id=NULL,state=?,due_at=? WHERE id=?',['replaced','2099-01-01 00:00:00',$oldId]);}
+                    if($old&&$old['user_id']!==$user&&!$purchaseOnly)throw new DomainException('purchase_account_mismatch');
+                    if($old&&!empty($old['grant_id'])){$r=$entitlements->revoke($old['grant_id'],'google_play_replaced',['type'=>'service','id'=>'google-play'],$id,false);if(!$r['ok'])throw new RuntimeException('play_revoke_failed');}if($old)$this->executeExactPrepared('UPDATE tbl_payment_google_play SET grant_id=NULL,state=?,due_at=? WHERE id=?',['replaced','2099-01-01 00:00:00',$oldId]);
                 }
             }
             $ack=$state['acknowledged'];
@@ -50,7 +51,9 @@ class googleplayservice extends dbTable
     public function acknowledge(string $id): void
     {
         $row=$this->selectExactPrepared('SELECT * FROM tbl_payment_google_play WHERE id=?',[$id])[0]??null;
-        if(!$row||$row['acknowledged']||!$row['grant_id']||strtotime($row['expires_at'].' UTC')<=time())return;
+        if(!$row||$row['acknowledged']||strtotime(($row['expires_at']??'').' UTC')<=time())return;
+        $purchaseOnly=(json_decode($row['grant_spec'],true)['purchase_only']??false)===true;
+        if(!$row['grant_id']&&!($purchaseOnly&&in_array($row['state'],['SUBSCRIPTION_STATE_ACTIVE','SUBSCRIPTION_STATE_IN_GRACE_PERIOD','SUBSCRIPTION_STATE_CANCELED'],true)))return;
         $this->getObject('googleplayclient','payment-service')->acknowledge($row['package_name'],$row['product_id'],$this->decrypt($row));
         $this->executeExactPrepared('UPDATE tbl_payment_google_play SET acknowledged=1,due_at=? WHERE id=?',[gmdate('Y-m-d H:i:s',time()+21600),$id]);
     }

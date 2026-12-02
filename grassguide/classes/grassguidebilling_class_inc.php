@@ -23,6 +23,15 @@ class grassguidebilling extends ChisimbaObject
             if(strlen($body)>8192)throw new DomainException('invalid');$in=json_decode($body,true,16,JSON_THROW_ON_ERROR);if(!is_array($in))throw new DomainException('invalid');
             if($action==='connectbegin')$result=$this->getObject('grassguideconnection','grassguide')->begin(grassguideinput::text($in,'secret',64,true),$address,($in['app_return']??false)===true);
             elseif($action==='connectpoll')$result=$this->getObject('grassguideconnection','grassguide')->poll(grassguideinput::text($in,'id',32,true),grassguideinput::text($in,'secret',64,true));
+            elseif(str_starts_with($key,'gpa_')){
+                $config=$this->configuration();
+                $access=$this->getObject('googleplayaccess','payment-service');
+                if($action==='billingconfig')$result=$config+['account_id'=>$access->accountId($key,self::PACKAGE)];
+                else{
+                    if(!$config['enabled'])throw new DomainException('play_not_configured');
+                    $result=$access->verify($key,self::PACKAGE,$config['product_id'],$config['base_plan'],grassguideinput::text($in,'purchase_token',4096,true));
+                }
+            }
             else{
                 $auth=$this->getObject('grassguidepremium','grassguide')->response('GET',$key);if($auth['status']!==200)return $auth;$user=json_decode($auth['body'],true)['user_id'];$config=$this->configuration($user);
                 if($action==='billingconfig')$result=$config;
