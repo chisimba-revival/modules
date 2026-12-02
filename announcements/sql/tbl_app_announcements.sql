@@ -1,0 +1,16 @@
+<?php
+$tablename='tbl_app_announcements';
+$options=['type'=>'InnoDB','charset'=>'utf8mb4','collate'=>'utf8mb4_unicode_ci'];
+$fields=[
+'id'=>['type'=>'text','length'=>32,'notnull'=>true],
+'app_id'=>['type'=>'text','length'=>64,'notnull'=>true],
+'revision'=>['type'=>'integer','notnull'=>true],
+'state'=>['type'=>'text','length'=>16,'notnull'=>true],
+'title'=>['type'=>'text','length'=>120,'notnull'=>true],
+'message'=>['type'=>'clob','notnull'=>true],
+'published_at'=>['type'=>'timestamp','notnull'=>false],
+'updated_at'=>['type'=>'timestamp','notnull'=>true],
+'updated_by'=>['type'=>'text','length'=>64,'notnull'=>true],
+];
+$tableIndexes=['app_announcement_id'=>['fields'=>['id'=>[]],'unique'=>true],
+'app_announcement_feed'=>['fields'=>['app_id'=>[],'id'=>[]]]];

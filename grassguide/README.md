@@ -548,3 +548,16 @@ after CSRF-protected approval. This return carries no credential and grants no
 access; the app still consumes approval through the secret polling channel. Older
 apps keep their existing manual return. Browsers that block automatic app opening
 show an explicit Continue in Grass App link.
+
+## App messages (0.046)
+
+Administrators use **App messages** to save a private draft, publish a short plain-text
+notice to both editions, or withdraw it. Published edits become unread again.
+The shared `announcements/appannouncements` service stores app-isolated notices;
+`action=appmessages` exposes only public notices and withdrawal tombstones, in
+stable 100-record pages. No email or OS push is sent. Devices merge every page,
+retain unread notices across refreshes/restarts, and acknowledge only on **Got it**.
+**Later** leaves a notice unread; the Settings inbox keeps read notices too.
+Read status is local to an installation. Withdrawing takes effect after connection.
+No messages are seeded or published by installation. Test coverage is in
+`tests/app_messages.php`, run through the existing isolated PDO runner.

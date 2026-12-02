@@ -223,7 +223,9 @@
                     // Reload only after a confirmed save, including new record links/preview.
                     const destination = new URL(form.action);
                     const action = destination.searchParams.get('action');
-                    if (['savecontact', 'queuepermission'].includes(action)) {
+                    if (action === 'savemessage') {
+                        destination.searchParams.set('action', 'messages');
+                    } else if (['savecontact', 'queuepermission'].includes(action)) {
                         destination.searchParams.set('action', 'contributors');
                         destination.searchParams.set('contributor', body.get('id'));
                     } else if (['uploadphotos', 'resumenc'].includes(action)) {

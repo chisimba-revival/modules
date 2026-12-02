@@ -97,4 +97,6 @@ require __DIR__.'/play_billing.php';
 require __DIR__.'/media_view.php';
 require __DIR__.'/name_fallback.php';
 
+require __DIR__.'/app_messages.php';
+
 ob_end_flush();
