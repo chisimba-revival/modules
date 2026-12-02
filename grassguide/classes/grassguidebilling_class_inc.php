@@ -3,6 +3,7 @@
 if(empty($GLOBALS['kewl_entry_point_run']))die('No direct access');
 class grassguidebilling extends ChisimbaObject
 {
+    public function init(){ $this->getObject('grassguideinput','grassguide'); }
     public const PACKAGE='org.chisimba.lowveldgrasses';
     private function setting(string $key,string $default=''): string{return (string)$this->getObject('dbsysconfig','sysconfig')->getValue($key,'grassguide',$default);}
     public function configuration(?string $user=null): array
