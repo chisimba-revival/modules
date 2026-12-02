@@ -20,7 +20,7 @@ class grassguidebilling extends ChisimbaObject
         if($method!=='POST')return ['status'=>405,'headers'=>$headers,'body'=>'{"error":"method"}'];
         try{
             if(strlen($body)>8192)throw new DomainException('invalid');$in=json_decode($body,true,16,JSON_THROW_ON_ERROR);if(!is_array($in))throw new DomainException('invalid');
-            if($action==='connectbegin')$result=$this->getObject('grassguideconnection','grassguide')->begin(grassguideinput::text($in,'secret',64,true),$address);
+            if($action==='connectbegin')$result=$this->getObject('grassguideconnection','grassguide')->begin(grassguideinput::text($in,'secret',64,true),$address,($in['app_return']??false)===true);
             elseif($action==='connectpoll')$result=$this->getObject('grassguideconnection','grassguide')->poll(grassguideinput::text($in,'id',32,true),grassguideinput::text($in,'secret',64,true));
             else{
                 $auth=$this->getObject('grassguidepremium','grassguide')->response('GET',$key);if($auth['status']!==200)return $auth;$user=json_decode($auth['body'],true)['user_id'];$config=$this->configuration($user);

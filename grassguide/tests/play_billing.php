@@ -46,5 +46,11 @@ $user->logged=false;$start=$connections->begin(str_repeat('f',64),'192.0.2.2');g
 $api=$GLOBALS['objects']['grassguidebilling'];ggCheck($api->response('verifypurchase','POST','bad','{}','192.0.2.1')['status']===401,'Purchase verification authenticates caller');ggCheck($api->response('verifypurchase','GET','','{}','192.0.2.1')['status']===405,'Receipt verification is POST only');
 $disabled=$api->response('billingconfig','POST',$connected['key'],'{}','192.0.2.1');ggCheck(!json_decode($disabled['body'],true)['enabled'],'Checkout disabled by default');
 $_GET=['action'=>'connect','id'=>$start['id']];$_POST=['csrf_token'=>'bad'];$_SERVER['REQUEST_METHOD']='POST';$controller=new grassguide();$template=$controller->dispatch();ggCheck($template==='connect_tpl.php'&&$controller->vars['connectionError']==='expired','Browser connection requires CSRF');
+$native=$connections->begin(str_repeat('a',64),'192.0.2.3',true);parse_str(parse_url($native['url'],PHP_URL_QUERY),$nativeQuery);
+ggCheck(($nativeQuery['app_return']??'')==='1'&&str_contains($nativeQuery['return_to'],'app_return=1'),'Native return hint survives normal login without credentials');
+$_GET=['action'=>'connect','id'=>$native['id'],'app_return'=>'1'];$_POST=[];$_SERVER['REQUEST_METHOD']='GET';$controller=new grassguide();$controller->dispatch();ob_start();$controller->render('connect_tpl.php');$pendingHtml=ob_get_clean();
+ggCheck(str_contains($pendingHtml,'Fixture Administrator')&&!str_contains($pendingHtml,'intent://'),'Approval shows account and does not return before consent');
+$_POST=['csrf_token'=>$controller->vars['connectionCsrf']];$_SERVER['REQUEST_METHOD']='POST';$controller=new grassguide();$controller->dispatch();ob_start();$controller->render('connect_tpl.php');$approvedHtml=ob_get_clean();
+ggCheck(str_contains($approvedHtml,'intent://account-connected')&&str_contains($approvedHtml,'connection-return.js')&&!str_contains($approvedHtml,str_repeat('a',64)),'Approved connection offers fixed native return without secret');
 $_GET=[];$_POST=[];$_SERVER['REQUEST_METHOD']='GET';
 echo "PASS Play billing: verified states, ownership, product, encrypted receipts, renewal/replay/replacement, rollback, acknowledgement recovery, lifetime preservation and scoped browser connection.\n";
