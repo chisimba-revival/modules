@@ -50,7 +50,8 @@ class grassguidepremium extends ChisimbaObject
         if($method==='OPTIONS')return ['status'=>204,'headers'=>$headers+['Access-Control-Allow-Methods'=>'POST, OPTIONS','Access-Control-Allow-Headers'=>'X-API-Key, Content-Type'],'body'=>''];
         if($method!=='POST')return ['status'=>405,'headers'=>$headers+['Allow'=>'POST, OPTIONS'],'body'=>'{"error":"method"}'];
         $auth=$this->response('GET',$key);if($auth['status']!==200)return $auth;
-        $account=json_decode($auth['body'],true);if(!$account['premium'])return ['status'=>403,'headers'=>$headers,'body'=>'{"error":"premium_required"}'];
+        $account=json_decode($auth['body'],true);
+        if(!empty($account['purchase_only']))return ['status'=>403,'headers'=>$headers,'body'=>'{"error":"account_required_for_sync"}'];if(!$account['premium'])return ['status'=>403,'headers'=>$headers,'body'=>'{"error":"premium_required"}'];
         try{
             if(strlen($body)>65536)throw new DomainException('invalid');
             $input=json_decode($body,true,32,JSON_THROW_ON_ERROR);$records=$input['sightings']??null;
@@ -79,6 +80,7 @@ class grassguidepremium extends ChisimbaObject
         $auth=$this->response('GET',$key);
         if($auth['status']!==200)return $auth;
         $account=json_decode($auth['body'],true);
+        if(!empty($account['purchase_only']))return ['status'=>403,'headers'=>$headers,'body'=>'{"error":"account_required_for_sync"}'];
         if(!$account['premium'])return ['status'=>403,'headers'=>$headers,'body'=>'{"error":"premium_required"}'];
         try {
             if(strlen($body)>32768)throw new DomainException('request');
@@ -94,6 +96,13 @@ class grassguidepremium extends ChisimbaObject
         $headers=['Content-Type'=>'application/json; charset=UTF-8','Cache-Control'=>'no-store','Access-Control-Allow-Origin'=>'*','X-Content-Type-Options'=>'nosniff'];
         if($method==='OPTIONS')return ['status'=>204,'headers'=>$headers+['Access-Control-Allow-Methods'=>'GET, OPTIONS','Access-Control-Allow-Headers'=>'X-API-Key'],'body'=>''];
         if($method!=='GET')return ['status'=>405,'headers'=>$headers+['Allow'=>'GET, OPTIONS'],'body'=>'{"error":"method"}'];
+        if(str_starts_with($key,'gpa_')){
+            try{
+                $config=$this->getObject('grassguidebilling','grassguide')->configuration();
+                $data=$this->getObject('googleplayaccess','payment-service')->status($key,grassguidebilling::PACKAGE,$config['product_id'],$config['base_plan']);
+                return ['status'=>200,'headers'=>$headers,'body'=>json_encode($data,JSON_THROW_ON_ERROR)];
+            }catch(DomainException $e){return ['status'=>401,'headers'=>$headers,'body'=>'{"error":"activation_required"}'];}
+        }
         $credential=strlen($key)<=256&&$key!==''?$this->getObject('tokenauthservice','security')->validateApiKeyDetailed($key):null;
         if(!$credential||$credential['scopes']!==[self::SCOPE])return ['status'=>401,'headers'=>$headers,'body'=>'{"error":"activation_required"}'];
         try{$data=$this->entitlement($credential['user_id']);}

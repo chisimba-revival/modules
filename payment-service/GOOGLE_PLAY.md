@@ -68,3 +68,32 @@ References:
 - https://developer.android.com/google/play/billing/lifecycle/subscriptions
 - https://developers.google.com/android-publisher/api-ref/rest/v3/purchases.subscriptionsv2
 - https://developer.android.com/google/play/billing/test
+
+## Account-free app purchases (1.039)
+
+`googleplayaccess` is a shared, purchase-only adapter. Applications supply trusted
+package/product/base-plan mappings and a random `gpa_` + 64-hex device secret held
+in native secure storage. No email address is returned by Play Billing, and no
+website user is created. `accountId()` supplies the obfuscated checkout identifier;
+`verify()` validates a Play receipt and binds this device to paid access; `status()`
+returns a bounded offline lease. Device secrets are stored only as package-scoped
+hashes. Purchase tokens retain the existing encryption and reconciliation worker.
+
+A verified receipt can restore paid access on another device, including a known
+legacy account-bound purchase. It never returns that account's identity, API key,
+checklist or other private data. Apps must reject purchase-only credentials at
+private account endpoints. Device-local data identity stays stable across renewals
+and restoration on that installation; a reinstall restores access, not local data.
+Existing account-based grants, purchases and lifetime access remain supported.
+
+`resources/mobile/play-purchases.js` is the shared framework-independent app
+orchestrator. Inject native product/purchase/restore methods, secure access storage,
+HTTP request adapter, content-change callback and the trusted product mapping.
+Subscribe checks for an owned subscription before opening checkout. Each app may
+vendor this exact file for reproducible builds; do not fork its purchase logic.
+The Grass App keeps that copy at `src/shared/play-purchases.js`.
+
+Validate fresh anonymous purchase, cancellation, pending payment, reinstall/restore,
+network interruption, acknowledgement retry, renewal/replacement and strict
+private-data isolation. The PDO fixture in Grassguide covers server behavior;
+licence-tester checkout on a physical Play-installed build remains required.

@@ -54,3 +54,28 @@ $_POST=['csrf_token'=>$controller->vars['connectionCsrf']];$_SERVER['REQUEST_MET
 ggCheck(str_contains($approvedHtml,'intent://account-connected')&&str_contains($approvedHtml,'connection-return.js')&&!str_contains($approvedHtml,str_repeat('a',64)),'Approved connection offers fixed native return without secret');
 $_GET=[];$_POST=[];$_SERVER['REQUEST_METHOD']='GET';
 echo "PASS Play billing: verified states, ownership, product, encrypted receipts, renewal/replay/replacement, rollback, acknowledgement recovery, lifetime preservation and scoped browser connection.\n";
+// No account registration: a Play receipt grants purchase-only access to each device.
+require_once '/shared-modules/payment-service/classes/googleplayaccess_class_inc.php';
+$tableIndexes=[];include '/shared-modules/payment-service/sql/tbl_payment_play_devices.sql';$schema->createTable($tablename,$fields,$options);foreach($tableIndexes as $name=>$index)$schema->createIndex($tablename,$name,$index);
+$guest=new googleplayaccess();(new ReflectionProperty(dbTable::class,'_db'))->setValue($guest,$db);$guest->dbLayer='PDO';$guest->dbType='mysqli';$guest->_serverName='fixture';$guest->_tableName='tbl_payment_play_devices';$GLOBALS['objects']['googleplayaccess']=$guest;
+$key1='gpa_'.str_repeat('1',64);$key2='gpa_'.str_repeat('2',64);$guestToken='synthetic-guest-purchase';$client->replies[$guestToken]=$reply;$client->replies[$guestToken]['externalAccountIdentifiers']=['obfuscatedExternalAccountId'=>$guest->accountId($key1,$package)];
+ggCheck(!$guest->status($key1,$package,$product,$plan)['premium'],'New device has no access');
+$r=$guest->verify($key1,$package,$product,$plan,$guestToken);ggCheck($r['active']&&$r['status']['purchase_only'],'Verified purchase activates without account');
+$row=$play->selectExactPrepared('SELECT * FROM tbl_payment_google_play WHERE id=?',[$r['id']])[0];ggCheck(!$row['grant_id']&&$row['acknowledged'],'Guest purchase acknowledged without an account grant');
+ggCheck(!str_contains($row['ciphertext'],$guestToken),'Guest receipt encrypted');
+$restored=$guest->verify($key2,$package,$product,$plan,$guestToken);ggCheck($restored['active']&&$restored['status']['user_id']!==$r['status']['user_id'],'Restore grants access with separate private-data identity');
+$guestAuth=$premium->response('GET',$key2);ggCheck($guestAuth['status']===200&&json_decode($guestAuth['body'],true)['premium'],'Guest premium endpoint');
+ggCheck($premium->checklistResponse('POST',$key2,'{}')['status']===403&&$premium->sightingsResponse('POST',$key2,'{}')['status']===403,'Purchase does not authenticate private data');
+ggCheck(!$guest->status($key2,'another.package',$product,$plan)['premium'],'Package isolation');
+$client->fail=true;ggReject(fn()=>$guest->verify($key2,$package,$product,$plan,$guestToken),'play_verification_unavailable');$client->fail=false;ggCheck($guest->status($key2,$package,$product,$plan)['premium'],'Network failure preserves verified access');
+$client->replies[$guestToken]['subscriptionState']='SUBSCRIPTION_STATE_ON_HOLD';$guest->verify($key2,$package,$product,$plan,$guestToken);ggCheck(!$guest->status($key1,$package,$product,$plan)['premium'],'Verified hold revokes all restored device access');
+$client->replies[$guestToken]['subscriptionState']='SUBSCRIPTION_STATE_ACTIVE';$guest->verify($key1,$package,$product,$plan,$guestToken);
+$replacement='synthetic-guest-replacement';$client->replies[$replacement]=$client->replies[$guestToken]+['linkedPurchaseToken'=>$guestToken];$guest->verify($key1,$package,$product,$plan,$replacement);ggReject(fn()=>$guest->verify($key2,$package,$product,$plan,$guestToken),'purchase_replaced');
+// Legacy account purchases may restore paid content, but never the account's private data.
+$legacy=$guest->verify($key2,$package,$product,$plan,$rollback);ggCheck($legacy['active']&&$legacy['status']['purchase_only'],'Legacy purchase restores purchase-only access');
+ggCheck($premium->checklistResponse('POST',$key2,'{}')['status']===403,'Legacy restore cannot read account checklist');
+echo "PASS account-free Play access: purchase, acknowledgement, restore, isolation, legacy access, outage, hold and replacement.\n";
+$oldConfig=$GLOBALS['objects']['dbsysconfig'];$GLOBALS['objects']['dbsysconfig']=new class($oldConfig){public function __construct(private $old){} public function getValue($key,$module,$default=''){return $key==='GRASS_PLAY_ENABLED'?'TRUE':$this->old->getValue($key,$module,$default);}};
+$configResponse=$api->response('billingconfig','POST',$key2,'{}','192.0.2.9');$configData=json_decode($configResponse['body'],true);ggCheck($configResponse['status']===200&&$configData['enabled']&&str_starts_with($configData['account_id'],'g'),'Anonymous device can prepare checkout without account authentication');
+$verifiedResponse=$api->response('verifypurchase','POST',$key2,json_encode(['purchase_token'=>$replacement]),'192.0.2.9');ggCheck($verifiedResponse['status']===200&&json_decode($verifiedResponse['body'],true)['status']['purchase_only'],'Public adapter verifies purchase-only access');
+$GLOBALS['objects']['dbsysconfig']=$oldConfig;
