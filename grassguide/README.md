@@ -541,3 +541,10 @@ cards and the media editor. All three values persist through the existing valida
 NC imports. The keep-existing-images option remains available, and failed form
 submissions preserve the administrator’s selected mode. No existing content is
 changed until a complete upload succeeds.
+
+Native subscription journey: new apps request `app_return` during pairing. The
+approval page names the account and offers a fixed package-targeted Android return
+after CSRF-protected approval. This return carries no credential and grants no
+access; the app still consumes approval through the secret polling channel. Older
+apps keep their existing manual return. Browsers that block automatic app opening
+show an explicit Continue in Grass App link.

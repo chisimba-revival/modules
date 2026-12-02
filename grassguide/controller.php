@@ -24,6 +24,8 @@ class grassguide extends controller
                     $this->getObject('grassguideconnection','grassguide')->approve($this->param('id'));$approved=true;
                 } elseif(($_SERVER['REQUEST_METHOD']??'')!=='GET'){http_response_code(405);throw new DomainException('method');}
             } catch(DomainException $e){$error=$e->getMessage();}
+            $this->setVar('connectionAppReturn',$this->param('app_return')==='1');
+            $this->setVar('connectionAccount',$this->getObject('user','security')->fullname());
             $this->setVar('connection',$connection);$this->setVar('connectionError',$error);$this->setVar('connectionApproved',$approved);$this->setVar('connectionCsrf',$this->csrf()->issueForSession('grassguide-connect'));
             return 'connect_tpl.php';
         }
