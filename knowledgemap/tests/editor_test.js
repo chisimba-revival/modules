@@ -213,3 +213,16 @@ console.log('PASS: semantic role changes preserve unapplied title, note and link
  elements.quizSelection.value='per_attempt';handlers.quizSelection();assert.equal(JSON.parse(JSON.stringify(map.graph)).nodes.find(n=>n.id==='a').presentation.quizSettings.selection,'per_attempt');
  console.log('PASS: empty PHP presentation arrays retain both quiz modes and requested counts across browser JSON saves');
 }
+
+// Export is a saved-revision download, never navigation away with a pending draft.
+{
+ const map=fixture();let click;
+ const link={href:'https://example.test/index.php?module=knowledgemap&action=exportmarkdown&revision=1',addEventListener(name,handler){click=handler}};
+ const status={hidden:true};map.root={querySelector(selector){return selector==='[data-knowmap-export]'?link:status}};
+ context.URL=URL;context.window.location={href:'https://example.test/index.php'};
+ map.graph.map={revision:4};map.bindMarkdownExport();map.changeVersion=1;map.savedVersion=0;
+ let prevented=false;click({preventDefault(){prevented=true}});assert(prevented);assert(!status.hidden);
+ map.savedVersion=1;map.saving=true;prevented=false;click({preventDefault(){prevented=true}});assert(prevented);
+ map.saving=false;prevented=false;click({preventDefault(){prevented=true}});assert(!prevented);assert(status.hidden);assert.equal(new URL(link.href).searchParams.get('revision'),'4');
+ console.log('PASS: Markdown export blocks unsaved/pending edits and downloads the latest saved revision');
+}

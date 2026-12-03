@@ -70,7 +70,7 @@
         if (branchColourButton) branchColourButton.addEventListener('click', function () { self.applyBranchColour(self.selectedId); });
         root.querySelectorAll('[data-knowmap-action="fullscreen"]').forEach(function (button) { button.addEventListener('click', function () { self.toggleFullscreen(); }); });
         document.addEventListener('fullscreenchange', function () { if (document.fullscreenElement === root || !document.fullscreenElement) window.setTimeout(function () { self.fit(); }, 80); });
-        this.layout(); this.render(); this.bind(); this.bindCanvas(); this.bindNodeReparentDrop(); this.bindColourControls(); this.bindStyleControls(); this.bindIconControls(); this.bindSemanticRoles(); this.bindCommandMenus(); this.bindCourseBlueprint(); this.select(this.nodes.get(this.selectedId), this.nodeLayer.querySelector('[data-node-id="' + cssEscape(this.selectedId) + '"]')); this.renderRecentColours(); this.fit();
+        this.layout(); this.render(); this.bind(); this.bindCanvas(); this.bindNodeReparentDrop(); this.bindColourControls(); this.bindStyleControls(); this.bindIconControls(); this.bindSemanticRoles(); this.bindCommandMenus(); this.bindCourseBlueprint(); this.bindMarkdownExport(); this.select(this.nodes.get(this.selectedId), this.nodeLayer.querySelector('[data-node-id="' + cssEscape(this.selectedId) + '"]')); this.renderRecentColours(); this.fit();
     }
     ReadOnlyKnowledgeMap.prototype.reindex = function () { this.nodes.forEach(function (node) { if (!node.presentation || Array.isArray(node.presentation)) node.presentation = {}; }); this.children = new Map(); (this.graph.relationships || []).filter(function (relationship) { return relationship.type === 'contains' && relationship.to; }).sort(function (a, b) { return (a.order || 0) - (b.order || 0); }).forEach(function (relationship) { var list = this.children.get(relationship.from) || []; list.push(relationship.to); this.children.set(relationship.from, list); }, this); };
     // Freeze legacy automatic sides before insertions or ordering changes.
@@ -352,6 +352,19 @@
             panel.addEventListener('click',function(event){if(event.target.closest('[data-knowmap-action]')){panel.hidePopover();trigger.focus();}});
             window.addEventListener('resize',function(){if(panel.matches(':popover-open'))position();});
             document.addEventListener('scroll',function(){if(panel.matches(':popover-open'))position();},true);
+        });
+    };
+    // Export only a saved revision, without navigating away from an unsaved editor.
+    ReadOnlyKnowledgeMap.prototype.bindMarkdownExport = function () {
+        var link = this.root.querySelector('[data-knowmap-export]'); if (!link) return;
+        var self = this, status = this.root.querySelector('[data-knowmap-export-status]');
+        link.addEventListener('click', function (event) {
+            if (self.saving || (self.changeVersion || 0) !== (self.savedVersion || 0)) {
+                event.preventDefault(); if (status) status.hidden = false; return;
+            }
+            if (status) status.hidden = true;
+            var url = new URL(link.href, window.location.href);
+            url.searchParams.set('revision', self.graph.map.revision); link.href = url.href;
         });
     };
     ReadOnlyKnowledgeMap.prototype.bindCourseBlueprint = function () {

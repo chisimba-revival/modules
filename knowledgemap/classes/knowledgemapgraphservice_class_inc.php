@@ -12,6 +12,23 @@ class knowledgemapgraphservice extends controller
 {
     const RELATIONSHIP_TYPES=array('contains','links_to','related_to','example_of','prerequisite_for','supports','contradicts');
 
+    /** Ordered containment for document outputs: clockwise at the centre, then saved sibling order. */
+    public function outlineChildren(array $graph)
+    {
+        $nodes = array_column($graph['nodes'], null, 'id');
+        $edges = $graph['relationships']; $children = [];
+        usort($edges, fn($a,$b) => ($a['order'] <=> $b['order']) ?: strcmp($a['id'],$b['id']));
+        foreach ($edges as $edge) if ($edge['type'] === 'contains') $children[$edge['from']][] = $edge['to'];
+        $sides = ['right'=>[], 'left'=>[]];
+        foreach ($children[$graph['rootId']] ?? [] as $index=>$id) {
+            $style = $nodes[$id]['presentation'] ?? []; $side = $style['side'] ?? '';
+            if (!in_array($side, ['left','right'], true)) $side = in_array($style['dir'] ?? '', ['left','right'], true) ? $style['dir'] : ($index % 2 ? 'left' : 'right');
+            $sides[$side][] = $id;
+        }
+        $children[$graph['rootId']] = array_merge($sides['right'], array_reverse($sides['left']));
+        return $children;
+    }
+
     /** Validate and normalise a graph document without mutating persistence. */
     public function normalise(array $document){
         $errors=array();$warnings=array();$nodes=array();$seenNodes=array();

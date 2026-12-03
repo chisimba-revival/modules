@@ -1,7 +1,7 @@
 <?php
 /** Behaviour checks for the portable semantic outline. @author Derek Keats */
 $GLOBALS['kewl_entry_point_run']=true;
-class ChisimbaObject {public function getObject($name,$module=null){return new quizinputplan();}} class controller extends ChisimbaObject {}
+class ChisimbaObject {public function getObject($name,$module=null){return $name==='knowledgemapgraphservice' ? new knowledgemapgraphservice() : new quizinputplan();}} class controller extends ChisimbaObject {}
 require dirname(__DIR__).'/classes/knowledgemapgraphservice_class_inc.php';
 require dirname(__DIR__).'/classes/knowledgemapblueprint_class_inc.php';
 require dirname(__DIR__,2).'/mcqtests/classes/quizinputplan_class_inc.php';

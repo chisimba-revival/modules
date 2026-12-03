@@ -88,3 +88,28 @@ Local browser checks: All maps and tools share the same top coordinate, toolbar 
 Search and zoom follow the map identity, with editing and view controls aligned to the right. Groups wrap at smaller widths. The inspector composes the shared form card with full-width inputs, a consistent field rhythm, subdued help text, and a larger colour swatch.
 
 Local browser verification: toolbar height approximately 58 px at desktop width, no page horizontal overflow, test note saved and survived reload, then restored to its original empty value. PHP lint and module contract checks passed. Deployment pending.
+
+### Markdown outline export (1.04)
+
+Save the map, wait for **Saved**, then choose **Export Markdown** in the toolbar.
+The UTF-8 `.md` file uses the centre node as its title, direct children as chapters,
+and deeper children as subsections. Map purpose and centre notes appear beneath
+the title; every other note appears beneath its own heading. Text is escaped as
+literal Markdown content. Notes retain paragraphs and line breaks.
+
+Order matches course outlines: clockwise from the upper-right branch, down the
+right and back up the left, retaining saved sibling order inside branches.
+Collapsed and untagged nodes are included. Disconnected nodes have a separate
+section. Beyond six heading levels, nested lists retain the deeper hierarchy.
+Icons, media, cross-links and attachments are not included. Review all notes,
+including quiz/planning material, before sharing the file.
+
+Signed-in viewers may export only maps they can currently view. Public-link pages
+do not expose export. The download reads a consistent saved snapshot, checks its
+revision, uses private/no-store headers, and does not save, publish or generate a
+course. Pending edits block the toolbar action; a changed server revision asks
+for a reload. Contextual Help is beside the export action. No schema change.
+
+Focused checks: `tests/markdown_test.php`, `tests/editor_test.js` and the existing
+graph/course-blueprint/public-view suites. The common graph service owns traversal
+order for both Markdown and course generation, preventing diverging chapter order.
