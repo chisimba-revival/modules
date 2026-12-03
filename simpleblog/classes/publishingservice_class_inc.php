@@ -6,11 +6,13 @@ class publishingservice extends ChisimbaObject
     private $store;
     private $policy;
     private $user;
+    private $memberships;
     public function init()
     {
         $this->store=$this->getObject('publishingstore');
         $this->policy=$this->getObject('publishingpolicy');
         $this->user=$this->getObject('user','security');
+        $this->memberships=$this->getObject('membershipservice','membership-service');
     }
     public function classification()
     {
@@ -21,15 +23,24 @@ class publishingservice extends ChisimbaObject
     public function read($id,$preview=false)
     {
         $post=$this->store->post($id);
-        return $post && ($preview ? $this->policy->canEdit($post) : $this->policy->canRead($post)) ? $post : null;
+        if (!$post || ($preview ? !$this->policy->canEdit($post) : !$this->policy->canDiscover($post))) return null;
+        return $post;
     }
     public function save($id,$type,$scope,array $input)
+    {
+        return $this->getObject('contentpaths','shorturl')->locked(fn()=> $this->saveContent($id,$type,$scope,$input));
+    }
+    private function saveContent($id,$type,$scope,array $input)
     {
         $this->store->begin();
         try {
         $old=$id ? $this->store->lockPost($id) : null;
         if ($id && (!$old || !$this->policy->canEdit($old))) throw new DomainException('forbidden');
         if ($old && (!isset($input['version']) || !hash_equals(self::version($old),(string)$input['version']))) throw new DomainException('conflict');
+        if ($old && $type==='site' && array_key_exists('slug',$input) && $this->getObject('contentpaths','shorturl')->enabled()) {
+            $slugRevision=hash('sha256',$this->getObject('contentpaths','shorturl')->current('simpleblog',$id));
+            if(!hash_equals($slugRevision,(string)($input['slug_revision']??'')))throw new DomainException('conflict');
+        }
         if ($old && ($type!==$old['post_type'] || $scope!==$old['blogid'])) throw new DomainException('scope_changed');
         if (!$this->policy->canCreate($type,$scope)) throw new DomainException('forbidden');
         foreach (array('title','content','tags','status') as $field)
@@ -50,8 +61,13 @@ class publishingservice extends ChisimbaObject
             $composition=json_encode(['version'=>1,'revision'=>bin2hex(random_bytes(12)),'blocks'=>$blocks],JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
             if ($input['status']==='posted' && $content==='') throw new DomainException('empty_content');
         }
-        $values=array('post_title'=>$title,'post_content'=>$content,'post_tags'=>$tags,'post_status'=>$input['status'],
+        $tier=$input['required_tier_code']??($old['required_tier_code']??'');
+        if (!is_string($tier)) throw new DomainException('invalid_access');
+        $tier=trim($tier);
+        if($tier!=='' && $tier!==($old['required_tier_code']??'') && !isset($this->memberships->tiers(true)[$tier])) throw new DomainException('invalid_access');
+        $values=array('post_title'=>$title,'post_content'=>$content,'post_tags'=>$tags,'post_status'=>$input['status'],'required_tier_code'=>$tier===''?null:$tier,
             'modifierid'=>(string)$this->user->userId(),'datemodified'=>gmdate('Y-m-d H:i:s'));
+        if(array_key_exists('author_credit',$input)) $values+=$this->getObject('publishingauthorservice','simpleblog')->values($input,$old);
         if(array_key_exists('featured_image',$input)) {
             if(!is_string($input['featured_image'])||!is_string($input['featured_alt']??''))throw new DomainException('invalid');
             $builder=$this->getObject('compositionservice','contentblocks');$image=$builder->emptyBlock('hero');
@@ -70,15 +86,20 @@ class publishingservice extends ChisimbaObject
             $classification=$this->classification();
             $names=array_values(array_filter(array_map('trim',explode(',',$tags)),static fn($tag)=>$tag!==''));
             $classification->tag('simpleblog',$saved,$names);
+        }
+        // Plain-text API callers use the same atomic category assignment as the editor.
+        if (isset($input['blocks']) || array_key_exists('categories',$input)) {
+            $classification=$this->classification();
             $categories=$input['categories']??[];
             if (!is_array($categories)) throw new DomainException('invalid');
             $classification->assign('simpleblog',$saved,'category',$categories);
         }
+        if ($type==='site') $this->getObject('contentpaths','shorturl')->save('simpleblog',$saved,$title,$input['slug']??'');
         $this->store->commit(); return $saved;
         } catch (Throwable $e) { $this->store->rollback(); throw $e; }
     }
     public static function version(array $post)
-    { return hash('sha256',json_encode(array_intersect_key($post,array_flip(array('id','userid','blogid','post_type','post_title','post_content','post_tags','post_status','datemodified','composition_json','published_at','featured_image','featured_alt'))))); }
+    { return hash('sha256',json_encode(array_intersect_key($post,array_flip(array('id','userid','blogid','post_type','post_title','post_content','post_tags','post_status','required_tier_code','datemodified','composition_json','published_at','featured_image','featured_alt','author_credit','author_kind','author_id'))))); }
     public function delete($id)
     {
         $this->store->begin();

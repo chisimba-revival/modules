@@ -21,6 +21,42 @@ if (!$GLOBALS['kewl_entry_point_run']) {
  * @version 0.1
  */
 class mcqtests extends controller {
+    // State used by the installed rendering and service lifecycle.
+    public $objActivityStreamer;
+    public $objStepMenu;
+
+    /** Dependencies and state initialised by this component. */
+    public $contextCode;
+    public $contextUsers;
+    public $courseLauncher;
+    public $dbAnswers;
+    public $dbMarked;
+    public $dbQuestions;
+    public $dbRandomMatchingSA;
+    public $dbResults;
+    public $dbTag;
+    public $dbTestadmin;
+    public $eventsEnabled;
+    public $objChapterQuizGenerator;
+    public $objChapterQuizJobs;
+    public $objCond;
+    public $objContentNodes;
+    public $objContextChapters;
+    public $objContextGroups;
+    public $objDate;
+    public $objLanguage;
+    public $objMcqAiGenerator;
+    public $objMkdir;
+    public $objModuleCatalogue;
+    public $objModules;
+    public $objMultiAnswers;
+    public $objNumericalUnit;
+    public $objQuestionCalculated;
+    public $objQuestionMatching;
+    public $objQuestionNumerical;
+    public $objSysConfig;
+    public $objWashout;
+
 
     /**
      *
@@ -198,21 +234,119 @@ class mcqtests extends controller {
      * @return
      */
     public function dispatch($action) {
+        if (in_array($action,['quizinputjobs','retryquizinput'],true)) return $this->quizInputProgress($action);
+        // Banks have their own lifetime and permissions, including outside a course.
+        if ($action === 'banks') return $this->bankPage();
         if (!$this->courseLauncher->mayUseActiveCourse($this->userId, 'mcqtests')) {
             return $this->nextAction('courseactivitydenied', array(), 'context');
         }
         if ($this->contextCode == '') {
             return $this->nextAction(NULL, NULL, '_default');
         }
+        // Attempt routes must remain within the active course and current learner.
+        if (in_array($action, array('answertest','answertest2','continuetest','continuetest2','marktest','marktest2','showtest'), true)) {
+            $attemptTest=$this->dbTestadmin->getRow('id',(string)$this->getParam('id',''));
+            if (!is_array($attemptTest) || !hash_equals((string)$this->contextCode,(string)$attemptTest['context'])
+                || ($action==='showtest' && !$this->isValid('add') && !hash_equals((string)$this->userId,(string)$this->getParam('studentId','')))) {
+                return $this->nextAction('courseactivitydenied',array(),'context');
+            }
+        }
+        if (in_array($action, array('continuetest','continuetest2','marktest','marktest2'), true)) {
+            $attemptId=(string)$this->getParam('resultId','');
+            $attempt=$this->dbResults->getAttempt($attemptId,$this->userId,$this->getParam('id',''));
+            $csrf=$this->getObject('nativeauthwebcomposition','security')->build()['csrf'];
+            if (!$attempt || (int)$attempt['mark']!==-1
+                || strtoupper((string)($_SERVER['REQUEST_METHOD']??'GET'))!=='POST'
+                || !$csrf->consume('mcq_attempt_'.hash('sha256',$attemptId),(string)$this->getParam('csrf_token',''))) {
+                // Keep the submitted answers in the renewed form; do not persist an expired request.
+                $this->setSession('mcq_attempt_draft_'.$attemptId,$this->boundedAttemptDraft());
+                return $this->nextAction('answertest',array('id'=>$this->getParam('id'),'resume'=>'1','resume_result_id'=>$attemptId));
+            }
+            if ($this->attemptSecondsRemaining($attemptTest,$attempt)<=0) {
+                // Allow a short transport grace for the browser's final automatic submit.
+                if ($this->attemptSecondsRemaining($attemptTest,$attempt)>=-15) $this->saveTest($attemptId);
+                $this->markTest($attemptId);
+                return $this->nextAction('showtest',array('id'=>$attemptTest['id'],'studentId'=>$this->userId,'resultId'=>$attemptId));
+            }
+        }
+        // Numerical authoring is scoped before any renderer or persistence method runs.
+        if (in_array($action, array('viewnumericalquestions', 'addnumericalquestion'), true)
+            || ($action === 'editquestion' && $this->getParam('type') === 'numerical')) {
+            $testId = (string)$this->getParam('id', '');
+            $test = $this->dbTestadmin->getRow('id', $testId);
+            $questionId = (string)$this->getParam('questionId', '');
+            $question = $questionId !== '' ? $this->dbQuestions->getRow('id', $questionId) : null;
+            if (!$this->objUser->isCourseAdmin($this->contextCode) || !is_array($test)
+                || !hash_equals((string)$this->contextCode, (string)($test['context'] ?? ''))
+                || ($test['status'] ?? '') === 'open'
+                || ($questionId !== '' && (!is_array($question) || !hash_equals($testId, (string)$question['testid']) || ($question['questiontype'] ?? '') !== 'numerical'))) {
+                return $this->nextAction('courseactivitydenied', array(), 'context');
+            }
+            if ($action === 'addnumericalquestion') {
+                $csrf = $this->getObject('nativeauthwebcomposition', 'security')->build()['csrf'];
+                if (strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET')) !== 'POST'
+                    || !$csrf->consume('mcq_numerical_' . hash('sha256', $testId . '|' . $questionId), (string)$this->getParam('csrf_token', ''))) {
+                    if (strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET')) === 'POST') {
+                        $this->setSession('mcq_numerical_draft_' . $testId . '_' . $questionId, $this->numericalDraft());
+                        return $this->nextAction('viewnumericalquestions', array('id'=>$testId, 'questionId'=>$questionId));
+                    }
+                    return $this->nextAction('courseactivitydenied', array(), 'context');
+                }
+            }
+        }
+        if (in_array($action, array('view','view2','edit','edit2','editquestion','addnumericalquestion','viewnumericalquestions','activatetest','deletequestion2'), true)
+            && !$this->objUser->isCourseAdmin($this->contextCode)) return $this->nextAction('courseactivitydenied', array(), 'context');
+        if (in_array($action, array('view','view2','edit','edit2'), true)) {
+            $scopedTest=$this->dbTestadmin->getRow('id',(string)$this->getParam('id',''));
+            if (!is_array($scopedTest) || !hash_equals((string)$this->contextCode,(string)($scopedTest['context']??''))) return $this->nextAction('courseactivitydenied',array(),'context');
+        }
+        if (in_array($action, array('activatetest','deletequestion2'), true)) {
+            $testId=(string)$this->getParam('id','');$test=$this->dbTestadmin->getRow('id',$testId);
+            $csrf=$this->getObject('nativeauthwebcomposition','security')->build()['csrf'];
+            if (!is_array($test) || !hash_equals((string)$this->contextCode,(string)($test['context']??''))
+                || strtoupper((string)($_SERVER['REQUEST_METHOD']??'GET'))!=='POST'
+                || !$csrf->consume('mcq_manage_' . hash('sha256',$testId), (string)$this->getParam('csrf_token',''))) return $this->nextAction('courseactivitydenied',array(),'context');
+            if ($action==='deletequestion2') {
+                $question=$this->dbQuestions->getRow('id',(string)$this->getParam('questionId',''));
+                if (!is_array($question) || !hash_equals($testId,(string)$question['testid']) || $test['status']==='open') return $this->nextAction('courseactivitydenied',array(),'context');
+            } elseif (!in_array($this->getParam('status'),array('open','inactive'),true)) return $this->nextAction('courseactivitydenied',array(),'context');
+        }
         // Tests that are open to learners are immutable. Enforce this before
         // dispatch so hand-crafted URLs cannot bypass the lecturer templates.
         $lockedTestId = $this->getQuestionMutationTestId($action);
+        if ($lockedTestId !== NULL) {
+            $test=$this->dbTestadmin->getRow('id',$lockedTestId);
+            $qid=(string)$this->getParam('questionId','');
+            $question=$qid!==''?$this->dbQuestions->getRow('id',$qid):null;
+            if (!$this->objUser->isCourseAdmin($this->contextCode) || !is_array($test)
+                || !hash_equals((string)$this->contextCode,(string)($test['context']??''))
+                || ($qid!=='' && (!is_array($question) || !hash_equals((string)$lockedTestId,(string)$question['testid'])))) return $this->nextAction('courseactivitydenied',array(),'context');
+        }
         if ($lockedTestId !== NULL && $this->isOpenTest($lockedTestId)) {
             $this->setSession('confirm', $this->objLanguage->languageText(
                 'mod_mcqtests_openeditlocked',
                 'mcqtests'
             ));
             return $this->nextAction('view', array('id' => $lockedTestId, 'confirm' => 'yes'));
+        }
+
+        // Old author forms also require POST/CSRF; GET links display a review form.
+        $legacyMutations=array('applyaddquestion','applyaddtest','saveanswer','applyaddanswer','applyfreeformanswer',
+            'deletescq','deletersa','deletecat','deletedesc','delete','deletequestion','deleteanswer','questionup','questiondown','reopen',
+            'addsimplecalculated','addsimplecalculatedunit','addrandomshortansconfirm','addcategoryconfirm','adddescconfirm',
+            'addmatchingquestion','applyaddlab');
+        $wizardMutation=$action==='savestep' && !in_array((string)$this->getParam('currentstep'),array('1','2a','3a'),true);
+        if (in_array($action,$legacyMutations,true) || $wizardMutation) {
+            if (!$this->objUser->isCourseAdmin($this->contextCode) || !$this->authorTargetAllowed($action)) return $this->nextAction('courseactivitydenied',array(),'context');
+            $requests=$this->getObject('authoringrequest');
+            if (!$requests->valid($this->getParam('author_token',''))) {
+                $targetQuestion=$this->dbQuestions->getRow('id',(string)$this->getParam('questionId',''));
+                $targetTest=$this->dbTestadmin->getRow('id',(string)$this->getParam('id',$this->getParam('testId','')));
+                $this->setVar('authorTargetLabel',strip_tags((string)($targetQuestion['question']??$targetTest['name']??'')));
+                $this->setVar('authorAction',$action);
+                $this->setVar('authorDraft',$requests->draft(array_merge($_GET,$_POST)));
+                return 'author_request_review_tpl.php';
+            }
         }
 
         // Now the main switch for $action
@@ -366,13 +500,13 @@ class mcqtests extends controller {
                 }
                 $fields['categoryid'] = $this->getParam('categoryid', Null);
                 $fields['name'] = $this->getParam('qnName', Null);
-                $fields['question'] = $this->getParam('qntext', Null);
-                $fields['questiontext'] = $this->getParam('qntext', Null);
+                $fields['question'] = $this->getObject('script','utilities')->removeScript((string)$this->getParam('qntext', ''));
+                $fields['questiontext'] = $this->getObject('script','utilities')->removeScript((string)$this->getParam('qntext', ''));
                 $fields['mark'] = $this->getParam('qngrade', Null);
                 $fields['penalty'] = $this->getParam('penaltyfactor', Null);
                 $fields['qtype'] = "RSA";
                 $fields['questiontype'] = "RSA";
-                $fields['generalfeedback'] = $this->getParam('genfeedback', Null);
+                $fields['generalfeedback'] = $this->getObject('script','utilities')->removeScript((string)$this->getParam('genfeedback', ''));
                 $qncount = $this->getParam('qncount', Null);
                 //Insert/Update Question
                 if (!empty($fields)) {
@@ -467,8 +601,8 @@ class mcqtests extends controller {
                 $fields = array();
                 $fields['categoryid'] = $this->getParam('desccategoryid', Null);
                 $fields['questionname'] = $this->getParam('descqnname', Null);
-                $fields['questiontext'] = $this->getParam('descqntext', Null);
-                $fields['feedback'] = $this->getParam('descgenfeedback', Null);
+                $fields['questiontext'] = $this->getObject('script','utilities')->removeScript((string)$this->getParam('descqntext', ''));
+                $fields['feedback'] = $this->getObject('script','utilities')->removeScript((string)$this->getParam('descgenfeedback', ''));
                 $fields['tags'] = $this->getParam('descofficialtags', Null);
                 $fields['othertags'] = $this->getParam('descothertags', Null);
                 $id = $this->dbDescription->addDescription($fields, $descId);
@@ -482,7 +616,7 @@ class mcqtests extends controller {
             case 'activatetest':
                 $id = $this->getParam('id', '');
                 $this->applyChangeStatus();
-                return $this->nextAction('view', array(
+                return $this->nextAction(str_starts_with((string)$test['testtype'],'Advanc')?'view2':'view', array(
                     'id' => $id
                 ));
             case 'addnewquestion': {
@@ -517,26 +651,7 @@ class mcqtests extends controller {
                 break;
             // create an interface to choose a questiontype
             case 'choosequestiontype2':
-                $this->viewtest2();
-                $id = $this->getParam('id');
-                $count = $this->getParam('count');
-                $this->setVarByRef('testid', $id);
-                $this->setVarByRef('count', $count);
-                $contextCode = $this->contextCode;
-                $test = $this->dbTestadmin->getTests($contextCode, 'id,name,totalmark', $id);
-                $oldQuestions = $this->dbTestadmin->getContextQuestions($contextCode, $id);
-
-                // Get the total number of questions if this isn't the first
-                if ($count > 1) {
-                    $count = $this->dbQuestions->countQuestions($id);
-                }
-                $test[0]['count'] = $count;
-                $this->setVarByRef('test', $test[0]);
-                $this->setVar('mode', 'add');
-                $this->setVar('oldQuestions', $oldQuestions);
-
-                return 'choosequestiontype2_tpl.php';
-                break;
+                return $this->nextAction('banks', ['target'=>$this->getParam('id','')]);
 
             case 'aigenerate':
                 if (!$this->contextUsers->isContextLecturer()) {
@@ -677,8 +792,13 @@ class mcqtests extends controller {
                     $qId = $this->getParam('questionId', '');
 
                     // Add to database and set the total mark for the test
-                    $qId = $this->dbQuestions->addQuestion($fields, $qId);
-                    $this->dbTestadmin->setTotal($id, $this->dbQuestions->getTotalMarks($id));
+                    try {
+                        $qId = $this->dbQuestions->saveStandardQuestion($this->contextCode,$id,$qId,$fields);
+                    } catch (Throwable $error) {
+                        $this->setVar('authorAction',$action);
+                        $this->setVar('authorDraft',$this->getObject('authoringrequest')->draft($_POST));
+                        return 'author_request_review_tpl.php';
+                    }
 
                     if ($qType == 'mcq') {
                         return $this->nextAction('addanswers', array(
@@ -906,13 +1026,15 @@ class mcqtests extends controller {
                 ));
 
             case 'deletequestion2':
-                $type = $this->getParam('type');
+                // Use the persisted type; a request must not select which child records are removed.
+                $type = $question['questiontype'];
                 if ($type == 'matching') {
                     $this->objQuestionMatching->deleteQuestions($this->getParam('questionId'));
                     $this->objMultiAnswers->deleteAnswers($this->getParam('questionId'));
                 } else if ($type == 'numerical') {
                     $this->objQuestionNumerical->deleteNumericalQuestion($this->getParam('questionId'));
                     $this->objNumericalUnit->deleteNumericalUnit($this->getParam('questionId'));
+                    $this->objNumericalOptions->deleteNumericalOptions($this->getParam('questionId'));
                 }
                 $this->dbQuestions->deleteQuestion($this->getParam('questionId'));
                 $this->dbTestadmin->setTotal($this->getParam('id'), $this->dbQuestions->getTotalMarks($this->getParam('id')));
@@ -933,12 +1055,12 @@ class mcqtests extends controller {
             case 'addanswers':
                 $questionId = $this->getParam('questionId');
                 $testId = $this->getParam('testId');
-                $qNum = $this->getParam('qNum');
+                $qNum = max(1,min(50,(int)$this->getParam('qNum',4)));
                 $data[0]['count'] = $this->getParam('count');
                 $truefalse = $this->getParam('truefalse');
 
                 $data = $this->dbQuestions->getQuestion($questionId);
-                $answers = $this->dbAnswers->getAll("WHERE testid = '$testId' AND questionid = '$questionId'");
+                $answers = $this->dbAnswers->selectPrepared('SELECT * FROM tbl_test_answers WHERE testid=? AND questionid=? ORDER BY answerorder,id',array($testId,$questionId));
 
                 $this->setVarByRef('data', $data[0]);
                 $this->setVarByRef('qNum', $qNum);
@@ -960,11 +1082,11 @@ class mcqtests extends controller {
 
                 $questionId = $this->getParam('questionId');
                 $testId = $this->getParam('testId');
-                $qNum = $this->getParam('qNum');
+                $qNum = max(1,min(50,(int)$this->getParam('qNum',4)));
                 $data[0]['count'] = $this->getParam('count');
 
                 $data = $this->dbQuestions->getQuestion($questionId);
-                $answers = $this->dbAnswers->getAll("WHERE testid = '$testId' AND questionid = '$questionId'");
+                $answers = $this->dbAnswers->selectPrepared('SELECT * FROM tbl_test_answers WHERE testid=? AND questionid=? ORDER BY answerorder,id',array($testId,$questionId));
 
                 $this->setVarByRef('data', $data[0]);
                 $this->setVarByRef('qNum', $qNum);
@@ -981,17 +1103,14 @@ class mcqtests extends controller {
 
 
             case 'saveanswer':
-                $postAns = $this->getParam('correctans', NULL);
-                $postCorId = $this->getParam('correctId', NULL);
-                if (!$postAns) {
-                    $postAns = $this->getParam('firstans', '');
+                try {
+                    $this->dbAnswers->selectCorrectAnswer($this->contextCode,$this->getParam('testId',''),$this->getParam('questionId',''),$this->getParam('correctans',$this->getParam('firstans','')));
+                } catch (Throwable $error) {
+                    $this->setVar('authorAction',$action);
+                    $this->setVar('authorDraft',$this->getObject('authoringrequest')->draft($_POST));
+                    return 'author_request_review_tpl.php';
                 }
-                if (!$postCorId) {
-                    $this->dbAnswers->setCorrect($postAns, 1);
-                } else if ($postAns != $postCorId) {
-                    $this->dbAnswers->setCorrect($postAns, 1);
-                    $this->dbAnswers->setCorrect($postCorId, 0);
-                }
+                return $this->nextAction('view',array('id'=>$this->getParam('testId','')));
 
             case 'applyaddanswer':
                 $postSave = $this->getParam('save', '');
@@ -1004,7 +1123,11 @@ class mcqtests extends controller {
                     ));
                 }
 
-                $this->addAnswers($postTestId, $postQuestionId, $_POST, $qNum);
+                try { $this->addAnswers($postTestId, $postQuestionId, $_POST, $qNum); } catch (Throwable $error) {
+                    $this->setVar('authorAction',$action);
+                    $this->setVar('authorDraft',$this->getObject('authoringrequest')->draft($_POST));
+                    return 'author_request_review_tpl.php';
+                }
                 $msg = $this->objLanguage->languageText('mod_mcqtests_confirmaddanswer', 'mcqtests');
                 $this->setSession('confirm', $msg);
 
@@ -1023,23 +1146,25 @@ class mcqtests extends controller {
                         'questionId' => $postQuestionId
                     ));
                 }
-                $this->addAnswers($postTestId, $postQuestionId, $_POST, 4);
+                try { $this->addAnswers($postTestId, $postQuestionId, $_POST, 4); } catch (Throwable $error) {
+                    $this->setVar('authorAction',$action);
+                    $this->setVar('authorDraft',$this->getObject('authoringrequest')->draft($_POST));
+                    return 'author_request_review_tpl.php';
+                }
                 $msg = $this->objLanguage->languageText('mod_mcqtests_confirmaddanswer', 'mcqtests');
                 $this->setSession('confirm', $msg);
 
                 return $this->nextAction('view', array(
                     'id' => $postTestId,
-                    'qNum' => $qNum
+                    'qNum' => 4
                 ));
             // display template to edit a specified answer
 
             case 'editanswer':
-                $answer = $this->dbAnswers->getAnswer($this->getParam('answerId'));
-                $data = $this->dbQuestions->getQuestion($this->getParam('questionId'));
-                $this->setVarByRef('answer', $answer[0]);
-                $this->setVarByRef('data', $data[0]);
-                $this->setVar('mode', 'edit');
-                return 'addanswer_tpl.php';
+                $answer=$this->dbAnswers->getRow('id',(string)$this->getParam('answerId',''));
+                $qid=(string)$this->getParam('questionId','');
+                if (!$answer || (string)$answer['questionid']!==$qid) return $this->nextAction('courseactivitydenied',array(),'context');
+                return $this->nextAction('addanswers',array('testId'=>$lockedTestId,'questionId'=>$qid,'qNum'=>$this->dbAnswers->countAnswers($qid)));
             // delete an answer
 
             case 'deleteanswer':
@@ -1416,7 +1541,11 @@ class mcqtests extends controller {
                 $id = $this->getParam('id');
                 $mode = $this->getParam('mode');
                 $file = $_FILES;
-                if ($file['comLab']['type'] != 'text/x-comma-separated-values') {
+                $upload=$file['comLab']??array();
+                $filename=$upload['name']??'';
+                if (!is_string($filename) || !preg_match('/^[A-Za-z0-9_-]{1,100}\.csv$/iD',$filename)
+                    || ($upload['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_OK
+                    || ($upload['size']??0)>1048576 || !is_uploaded_file($upload['tmp_name']??'')) {
                     return $this->nextAction('addlab', array(
                         'id' => $id,
                         'mode' => $mode,
@@ -1430,7 +1559,10 @@ class mcqtests extends controller {
                         $this->objMkdir->makedir();
                     }
                     $labFileLocation = $fileLocation . $file['comLab']['name'];
-                    move_uploaded_file($file['comLab']['tmp_name'], $labFileLocation);
+                    // Never overwrite a laboratory definition already used by an assessment.
+                    if (file_exists($labFileLocation) || !move_uploaded_file($upload['tmp_name'],$labFileLocation)) {
+                        return $this->nextAction('addlab',array('id'=>$id,'mode'=>$mode,'error'=>true));
+                    }
                     if ($mode == 'add') {
                         return $this->nextAction('addtest', array(
                             'mode' => $mode
@@ -1647,27 +1779,18 @@ class mcqtests extends controller {
             case 'showstudenttest':
                 return $this->showStudentTest();
             case 'submitdbquestions':
-                $status = $this->submitDBQuestions($this->getParam('ids'));
-                return $status; //$this->nextAction('view', array('id' => $id) , 'mcqtests');
             case 'formattedquestions':
-                $myParams = explode("&", $this->getParam('myParams'));
-                $type = explode("=", $myParams[0]);
-                $type = $type[1];
-                $courses = explode("=", $myParams[1]);
-                $courses = $courses[1];
-                $start = $this->getParam('start');
-                $limit = $this->getParam('limit');
-                return $this->getGridData($type, $courses, $start, $limit);
-
             case 'previewquestion':
-                $id = $this->getParam('id');
-                return $this->previewQuestion($id);
+                // Retired unauthorised legacy lookup: never expose bank answers through it.
+                http_response_code(410);
+                return 'bank_denied_tpl.php';
+
             case 'calcqform':
                 $id = $this->getParam('id');
                 return $this->calcqForm();
             case 'addmatchingquestion':
                 $qtype = $this->objLanguage->languageText('mod_mcqtests_matching', 'mcqtests');
-                if (strlen($this->getParam('edit')) > 0) {
+                if (strlen((string)$this->getParam('edit')) > 0) {
                     if ($this->getParam('edit') == 'true') {
                         $edit = true;
                     }
@@ -1680,24 +1803,17 @@ class mcqtests extends controller {
                 $this->dbTestadmin->setTotal($this->getParam('id'), $this->dbQuestions->getTotalMarks($this->getParam('id')));
                 return $this->nextAction('view2', array('id' => $this->getParam('id')));
             case 'addnumericalquestion':
-                $qtype = $this->objLanguage->languageText('mod_mcqtests_numerical', 'mcqtests');
-                if (strlen($this->getParam('edit')) > 0) {
-                    if ($this->getParam('edit') == 'true') {
-                        $edit = true;
-                    }
-                    $questionId = $this->addGeneralFormQuestions($qtype, $edit);
-                    $this->addNumericalQuestions($questionId, $edit);
-                    $this->addNumericalOptions($questionId, $edit);
-                    $this->addNumericalUnits($questionId, $edit);
-                } else {
-                    $questionId = $this->addGeneralFormQuestions($qtype);
-                    $this->addNumericalQuestions($questionId);
-                    $this->addNumericalOptions($questionId);
-                    $this->addNumericalUnits($questionId);
+                $testId = (string)$this->getParam('id', '');
+                $questionId = (string)$this->getParam('questionId', '');
+                $draft = $this->numericalDraft();
+                $this->setSession('mcq_numerical_draft_' . $testId . '_' . $questionId, $draft);
+                try {
+                    $this->getObject('numericalauthoring')->save($this->contextCode, $testId, $questionId, $draft);
+                } catch (Throwable $error) {
+                    return $this->nextAction('viewnumericalquestions', array('id'=>$testId, 'questionId'=>$questionId));
                 }
-                $this->dbTestadmin->setTotal($this->getParam('id'), $this->dbQuestions->getTotalMarks($this->getParam('id')));
-                return $this->nextAction('view2', array('id' => $this->getParam('id')));
-                break;
+                $this->unsetSession('mcq_numerical_draft_' . $testId . '_' . $questionId);
+                return $this->nextAction('view2', array('id'=>$testId));
             case 'viewmatchingquestions':
                 return $this->viewMatchingQuestions();
             case 'viewnumericalquestions':
@@ -1904,14 +2020,14 @@ class mcqtests extends controller {
         $fieldsQn = array();
         //$fieldsQn['categoryid'] = $this->getParam('categoryid', Null);
         $fieldsQn['name'] = $this->getParam('qnName', Null);
-        $fieldsQn['question'] = $this->getParam('qntext', Null);
+        $fieldsQn['question'] = $this->getObject('script','utilities')->removeScript((string)$this->getParam('qntext', ''));
         $fieldsQn['testid'] = $test;
-        $fieldsQn['questiontext'] = $this->getParam('qntext', Null);
+        $fieldsQn['questiontext'] = $this->getObject('script','utilities')->removeScript((string)$this->getParam('qntext', ''));
         $fieldsQn['mark'] = $this->getParam('qngrade', Null);
         $fieldsQn['penalty'] = $this->getParam('penaltyfactor', Null);
         $fieldsQn['qtype'] = "SimpleCalculated";
         $fieldsQn['questiontype'] = "SimpleCalculated";
-        $fieldsQn['generalfeedback'] = $this->getParam('genfeedback', Null);
+        $fieldsQn['generalfeedback'] = $this->getObject('script','utilities')->removeScript((string)$this->getParam('genfeedback', ''));
 
         $qncount = $this->getParam('qncount', Null);
         $id = $this->getParam('id', Null);
@@ -2222,11 +2338,19 @@ class mcqtests extends controller {
      * @return boolean
      */
     public function isValid($action, $default = true) {
+        if (in_array((string)$action,['quizinputjobs','retryquizinput'],true)) {
+            return $this->objUser->isLoggedIn() && $this->getObject('contextauthorservice','contextadmin')->canManageContext(
+                (string)$this->getParam('contextcode',$this->contextCode),$this->objUser->userId());
+        }
         if ($this->objUser->isAdmin() || $this->objContextGroups->isContextLecturer()) {
             return TRUE;
-        } else {
-            return FALSE; //parent::isValid ( $action );
         }
+        // Learners may use only their own attempt journey, never authoring or exports.
+        return in_array((string)$action, array('', 'newhome', 'studenthome2',
+            'answertest', 'answertest2', 'continuetest', 'continuetest2',
+            'marktest', 'marktest2', 'showtest'), true)
+            && $this->objUser->isLoggedIn()
+            && $this->objCond->isContextMember('Students');
     }
 
     /**
@@ -2369,6 +2493,7 @@ class mcqtests extends controller {
 
     private function setOverviewMarks($testId, $target)
     {
+        if($this->getObject('quizbankpool','mcqtests')->config($testId))return false;
         $target = filter_var($target, FILTER_VALIDATE_INT, array(
             'options' => array('min_range' => 1, 'max_range' => 10000),
         ));
@@ -2403,6 +2528,20 @@ class mcqtests extends controller {
         }
         echo json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
         exit;
+    }
+
+    /** Status and explicit recovery for background quiz-input generation. */
+    private function quizInputProgress($action)
+    {
+        $code=(string)$this->getParam('contextcode',$this->contextCode);
+        if(!$this->getObject('contextauthorservice','contextadmin')->canManageContext($code,$this->userId))return 'noaccess_tpl.php';
+        $jobs=$this->getObject('quizinputjobs','mcqtests');$csrf=$this->getObject('nativeauthwebcomposition','security')->build()['csrf'];$error=false;
+        if($action==='retryquizinput') {
+            $error=strtoupper((string)($_SERVER['REQUEST_METHOD']??''))!=='POST'||!$csrf->consume('mcq_input_retry',(string)$this->getParam('csrf_token',''));
+            if(!$error)$error=!$jobs->retry((string)$this->getParam('id',''),$code);
+        }
+        $this->setVar('inputJobs',$jobs->forContext($code));$this->setVar('inputJobContext',$code);$this->setVar('inputJobError',$error);$this->setVar('inputJobToken',$csrf->issue('mcq_input_retry'));
+        return 'quiz_input_progress_tpl.php';
     }
 
     private function chapterQuizSetup()
@@ -2665,7 +2804,7 @@ class mcqtests extends controller {
         $questions = $this->dbQuestions->getQuestions($this->getParam('id'));
         $this->setVarByRef('data', $data[0]);
         $this->setVarByRef('questions', $questions);
-        $this->setVarByRef('qNum', $this->getParam('qNum'));
+        $this->setVar('qNum', $this->getParam('qNum'));
         return 'viewtest_tpl.php';
     }
 
@@ -2692,7 +2831,7 @@ class mcqtests extends controller {
         $questions = $this->dbQuestions->getQuestions($this->getParam('id'));
         $this->setVarByRef('data', $data[0]);
         $this->setVarByRef('questions', $questions);
-        $this->setVarByRef('qNum', $this->getParam('qNum'));
+        $this->setVar('qNum', $this->getParam('qNum'));
         $this->setVarByRef('test', $this->getParam('test'));
         return 'viewtest2_tpl.php';
     }
@@ -2796,50 +2935,7 @@ class mcqtests extends controller {
      * @return bool
      */
     private function addAnswers($testId, $questionId, $answers, $num = 4) {
-        $answerId = $this->getParam('answerId');
-        $questiontype = $this->getParam('qtype');
-        /* if ($answerId) {
-          $fields = array();
-          $fields['testid'] = $testId;
-          $fields['questionid'] = $questionId;
-          $fields['answer'] = $answers['answer1'];
-          $fields['commenttext'] = $answers['comment1'];
-          $this->dbAnswers->addAnswers($fields, $answerId);
-          return TRUE;
-          } */
-
-        $i = 1;
-        $order = 1;
-        $f = 1;
-
-        // Remove Existing Answers
-        $this->dbAnswers->removeAnswers($questionId);
-
-        while ($i <= $num) {
-            $fields = array();
-            $fields['testid'] = $testId;
-            $fields['questionid'] = $questionId;
-            $fields['answer'] = $answers['answer' . $i];
-            $fields['commenttext'] = $answers['comment' . $i];
-            $fields['answerorder'] = $order++;
-
-            if ($questiontype == 'freeform') {
-                $fields['correct'] = 1;
-                $f++;
-            } else
-            if ($answers['correctans'] == $i) {
-                $fields['correct'] = 1;
-            } else {
-                $fields['correct'] = 0;
-            }
-            if ($answerId == '') {
-                $this->dbAnswers->addAnswers($fields);
-            } else {
-                $this->dbAnswers->addAnswers($fields, $answerId);
-            }
-
-            $i++;
-        } // end while
+        return $this->dbAnswers->saveAnswerSet($this->contextCode,$testId,$questionId,$answers,$num);
     }
 
     /**
@@ -2853,7 +2949,7 @@ class mcqtests extends controller {
      */
     private function showTest() {
         $testId = $this->getParam('id');
-        $studentId = $this->getParam('studentId');
+        $studentId = $this->getParam('studentId',$this->userId);
         $result = $this->dbResults->getResult($studentId, $testId);
         $latestAttempt = $this->dbResults->getLatestAttempt($studentId, $testId);
         $requestedResultId = $this->getParam('resultId', NULL);
@@ -2904,10 +3000,10 @@ class mcqtests extends controller {
                     case 'mcq':
                     case 'tf':
                         $marked = $this->dbMarked->getMarkedForAttempt($resultId, $line['questionid']);
-                        $data[$key]['studcorrect'] = $marked[0]['correct'];
-                        $data[$key]['studans'] = $marked[0]['answer'];
-                        $data[$key]['studorder'] = $marked[0]['answerorder'];
-                        $data[$key]['studcomment'] = $marked[0]['commenttext'];
+                        $data[$key]['studcorrect'] = $marked[0]['correct'] ?? 0;
+                        $data[$key]['studans'] = $marked[0]['answer'] ?? '';
+                        $data[$key]['studorder'] = $marked[0]['answerorder'] ?? 0;
+                        $data[$key]['studcomment'] = $marked[0]['commenttext'] ?? '';
                         $data[$key]['visible'] = true;
                         break;
                     case 'freeform':
@@ -2918,10 +3014,10 @@ class mcqtests extends controller {
                         $data[$key]['alternativeanswers'] = $this->dbAnswers->getAlternativeAnswers($testId, $line['questionid']);
                         $marked = $this->dbMarked->getMarkedFreeFormForAttempt($resultId, $line['questionid'], $testId);
                         if ($marked !== FALSE) {
-                            $data[$key]['studcorrect'] = $marked[0]['correct'];
-                            $data[$key]['studans'] = $marked[0]['answer'];
-                            $data[$key]['studorder'] = $marked[0]['answerorder'];
-                            $data[$key]['studcomment'] = $marked[0]['commenttext'];
+                            $data[$key]['studcorrect'] = $marked[0]['correct'] ?? 0;
+                            $data[$key]['studans'] = $marked[0]['answer'] ?? '';
+                            $data[$key]['studorder'] = $marked[0]['answerorder'] ?? 0;
+                            $data[$key]['studcomment'] = $marked[0]['commenttext'] ?? '';
                         }
                         $markedAnswer = $this->dbMarked->getMarkedFreeFormAnswerForAttempt($resultId, $line['questionid']);
                         if ($markedAnswer === FALSE) {
@@ -2936,6 +3032,9 @@ class mcqtests extends controller {
                 }
             }
         }
+
+        $pool=$this->getObject('quizbankpool','mcqtests');$paper=$pool->paper($resultId,$studentId,$testId);
+        if($paper){$data=$pool->review($paper,$resultId,$qNum);$totalmark=$paper['totalmark'];$result['totalmark']=$totalmark;}
 
         $stageGateReturnChapter = trim((string) $this->getParam('stage_gate_return_chapter', ''));
         $stageGateReturnSection = trim((string) $this->getParam('stage_gate_return_section', ''));
@@ -3130,7 +3229,7 @@ class mcqtests extends controller {
         $latestAttempt = $this->dbResults->getLatestAttempt($this->userId, $testId);
         if ($latestAttempt !== FALSE && (int) $latestAttempt['mark'] === -1) return $latestAttempt['id'];
         if ($latestAttempt === FALSE) return $this->dbResults->addResult(array('testid' => $testId, 'studentid' => $this->userId, 'mark' => -1));
-        $test = $this->dbTestadmin->getTests('', 'testtype', $testId);
+        $test = $this->dbTestadmin->getTests($this->contextCode, 'testtype', $testId);
         if (!empty($test) && $test[0]['testtype'] === 'Formative' && $this->getParam('retry', '0') === '1') {
             return $this->dbResults->addResult(array('testid' => $testId, 'studentid' => $this->userId, 'mark' => -1));
         }
@@ -3147,10 +3246,17 @@ class mcqtests extends controller {
     private function setTest($testId, $num = 0, $resultId = NULL) {
         $data = array();
         $fieldlist = 'id,name,totalmark,timed,duration,description,testtype,qsequence,asequence';
-        $test = $this->dbTestadmin->getTests('', $fieldlist, $this->getParam('id'));
+        $test = $this->dbTestadmin->getTests($this->contextCode, $fieldlist, $this->getParam('id'));
+        $attempt=$this->dbResults->getAttempt($resultId,$this->userId,$testId);
+        $this->setVar('attemptRemainingSeconds',max(0,$this->attemptSecondsRemaining($test[0],$attempt)));
         $results = $this->dbMarked->getSelectedAnswersForAttempt($resultId);
-        // new code for scrambling tests
-        if ($test[0]['qsequence'] == 'Scrambled' || $test[0]['asequence'] == 'Scrambled') {
+        // Pool selections survive refresh, pagination and another browser session.
+        $pool=$this->getObject('quizbankpool','mcqtests');
+        if($pool->config($testId)){
+            $paper=$pool->ensurePaper($resultId,$this->userId,$testId);
+            $data=$pool->page($paper,$resultId,$num,$this->questionsPerPage);
+            $test[0]['totalmark']=$paper['totalmark'];
+        } elseif ($test[0]['qsequence'] == 'Scrambled' || $test[0]['asequence'] == 'Scrambled') {
             $qData = $this->getSession('qData');
             if (isset($qData) && !empty($qData)) {
                 $data = array_slice($qData, $num, $this->questionsPerPage); //=10
@@ -3226,9 +3332,12 @@ class mcqtests extends controller {
      * @return The template displaying the test.
      */
     private function setTest2($testId, $num = 0, $resultId = NULL) {
+        if($this->getObject('quizbankpool','mcqtests')->config($testId))return $this->setTest($testId,$num,$resultId);
         $data = array();
         $fieldlist = 'id,name,totalmark,timed,duration,description,testtype,qsequence,asequence';
-        $test = $this->dbTestadmin->getTests2('', $fieldlist, $this->getParam('id'));
+        $test = $this->dbTestadmin->getTests2($this->contextCode, $fieldlist, $this->getParam('id'));
+        $attempt=$this->dbResults->getAttempt($resultId,$this->userId,$testId);
+        $this->setVar('attemptRemainingSeconds',max(0,$this->attemptSecondsRemaining($test[0],$attempt)));
         $results = $this->dbMarked->getSelectedAnswersForAttempt($resultId);
         // new code for scrambling tests
 
@@ -3318,14 +3427,20 @@ class mcqtests extends controller {
     private function previewTest($testId, $num = 0) {
         $data = array();
         $fieldlist = 'id,name,totalmark,timed,duration,description,testtype,qsequence,asequence';
-        $test = $this->dbTestadmin->getTests('', $fieldlist, $this->getParam('id'));
+        $test = $this->dbTestadmin->getTests($this->contextCode, $fieldlist, $this->getParam('id'));
         $results = FALSE; // Preview is not a learner attempt.
         //
         $allowScrambledQuestions = strtoupper($this->objSysConfig->getValue('PREVIEW_SCRAMBLED_QUESTIONS', 'mcqtests', 'TRUE'))==='TRUE';
         $allowScrambledAnswers = strtoupper($this->objSysConfig->getValue('PREVIEW_SCRAMBLED_ANSWERS', 'mcqtests', 'TRUE'))==='TRUE';
         //
-        // new code for scrambling tests
-        if (
+        // Pool selections survive refresh, pagination and another browser session.
+        $pool=$this->getObject('quizbankpool','mcqtests');
+        if($pool->config($testId)){
+            $paper=$this->getSession('mcq_pool_preview_'.$testId);
+            if(!$paper||(int)$num===0){$paper=$pool->previewPaper($testId);$this->setSession('mcq_pool_preview_'.$testId,$paper);}
+            $data=array_slice($paper['questions'],max(0,(int)$num),$this->questionsPerPage);if($data)$data[0]['qnum']=$num;
+            $test[0]['totalmark']=$paper['totalmark'];
+        } elseif (
             $test[0]['qsequence'] == 'Scrambled' && $allowScrambledQuestions
             || $test[0]['asequence'] == 'Scrambled' && $allowScrambledAnswers
         ) {
@@ -3407,10 +3522,16 @@ class mcqtests extends controller {
     private function previewTest2($testId, $num = 0) {
         $data = array();
         $fieldlist = 'id,name,totalmark,timed,duration,description,testtype,qsequence,asequence';
-        $test = $this->dbTestadmin->getTests2('', $fieldlist, $this->getParam('id'));
+        $test = $this->dbTestadmin->getTests2($this->contextCode, $fieldlist, $this->getParam('id'));
         $results = FALSE; // Preview is not a learner attempt.
-        // new code for scrambling tests
-        if ($test[0]['qsequence'] == 'Scrambled' || $test[0]['asequence'] == 'Scrambled') {
+        // Pool selections survive refresh, pagination and another browser session.
+        $pool=$this->getObject('quizbankpool','mcqtests');
+        if($pool->config($testId)){
+            $paper=$this->getSession('mcq_pool_preview_'.$testId);
+            if(!$paper||(int)$num===0){$paper=$pool->previewPaper($testId);$this->setSession('mcq_pool_preview_'.$testId,$paper);}
+            $data=array_slice($paper['questions'],max(0,(int)$num),$this->questionsPerPage);if($data)$data[0]['qnum']=$num;
+            $test[0]['totalmark']=$paper['totalmark'];
+        } elseif ($test[0]['qsequence'] == 'Scrambled' || $test[0]['asequence'] == 'Scrambled') {
             $qData = $this->getSession('qData');
             if (isset($qData) && !empty($qData)) {
                 $data = array_slice($qData, $num, 10);
@@ -3491,6 +3612,24 @@ class mcqtests extends controller {
      * @param string $resultId The id of the students result in the results table
      * @return string $resultId The id of the students result in the results table.
      */
+    /** The browser may display a countdown, but cannot extend the persisted deadline. */
+    private function attemptSecondsRemaining(array $test,$attempt) {
+        if (empty($test['timed'])) return PHP_INT_MAX;
+        $clock=$this->getObject('timeanddateservice','timeanddate-service');
+        $started=$clock->parseStorage($attempt['starttime']??null);
+        if (!$started) return -16;
+        return $started->getTimestamp()+max(0,(int)$test['duration'])*60-$clock->nowUtc()->getTimestamp();
+    }
+
+    private function boundedAttemptDraft() {
+        $draft=array();
+        foreach ($_POST as $key=>$value) {
+            if (preg_match('/^(ans|questionId)[0-9]{1,4}$/D',(string)$key) && is_scalar($value)) $draft[$key]=mb_substr((string)$value,0,10000);
+            if (count($draft)>=2000) break;
+        }
+        return $draft;
+    }
+
     private function saveTest($resultId) {
         $total = 0;
         $testId = $this->getParam('id', '');
@@ -3498,15 +3637,24 @@ class mcqtests extends controller {
         if ($attempt === FALSE || (int) $attempt['mark'] !== -1) {
             return FALSE;
         }
+        $pool=$this->getObject('quizbankpool','mcqtests');$paper=$pool->paper($resultId,$this->userId,$testId);
+        if($pool->config($testId) && !$paper)return false;
         $postCount = $this->getParam('count', NULL);
         if ($postCount) {
-            for ($i = $this->getParam('first', 0); $i <= $postCount; $i++) {
+            for ($i = max(0, (int)$this->getParam('first', 0)); $i <= min(1000, (int)$postCount); $i++) {
                 // Check if answer selected and needs updating
                 $postSelected = $this->getParam('selected' . $i, NULL);
                 // Save the students answers.
                 $testId = $this->getParam('id');
                 $questType = $this->getParam('qtype' . $i);
                 $questId = $this->getParam('questionId' . $i);
+                $question=$paper?$pool->question($paper,(string)$questId):$this->dbQuestions->getRow('id',(string)$questId);
+                if (!is_array($question) || !hash_equals((string)$testId,(string)$question['testid'])) continue;
+                $questType=$question['questiontype'];
+                if ($questType !== 'freeform') {
+                    $answer=$paper?(array_column($question['answers'],null,'id')[(string)$this->getParam('ans'.$i,'')]??null):$this->dbAnswers->getRow('id',(string)$this->getParam('ans'.$i,''));
+                    if (!is_array($answer) || !hash_equals((string)$questId,(string)$answer['questionid']) || !hash_equals((string)$testId,(string)$answer['testid'])) continue;
+                }
                 if (!empty($testId) && !empty($questId)) {
                     $fields = array();
                     $fields['testid'] = $testId;
@@ -3526,6 +3674,7 @@ class mcqtests extends controller {
                 }
             }
         }
+        $this->unsetSession('mcq_attempt_draft_'.$resultId);
         return $resultId;
     }
 
@@ -3543,6 +3692,9 @@ class mcqtests extends controller {
         if ($attempt === FALSE || (int) $attempt['mark'] !== -1) {
             return FALSE;
         }
+        $pool=$this->getObject('quizbankpool','mcqtests');$paper=$pool->paper($resultId,$this->userId,$testId);
+        if($paper){$this->dbResults->addMark($resultId,$pool->grade($paper,$resultId));return;}
+        if($pool->config($testId))return false;
         //$j = $this->getParam('first', 0);
         // $questType = $this->getParam('qtype'.$j,'');
         if (!empty($testId)) {
@@ -3584,6 +3736,7 @@ class mcqtests extends controller {
      * @return
      */
     private function showStudentTest() {
+        if($this->getObject('quizbankpool','mcqtests')->config($this->getParam('id')))return $this->showTest();
         $testId = $this->getParam('id');
         $result = $this->dbResults->getResult($this->userId, $testId);
         $resultId = ($result !== FALSE && !empty($result)) ? $result[0]['id'] : NULL;
@@ -3608,11 +3761,11 @@ class mcqtests extends controller {
                     }
                     $stringOut = implode(',', $simple);
                 }
-                $data[$key]['studcorrect'] = $marked[0]['correct'];
+                $data[$key]['studcorrect'] = $marked[0]['correct'] ?? 0;
                 $data[$key]['studfreeans'] = $ffmarked[0]['answered'];
-                $data[$key]['studans'] = $marked[0]['answer'];
-                $data[$key]['studorder'] = $marked[0]['answerorder'];
-                $data[$key]['studcomment'] = $marked[0]['commenttext'];
+                $data[$key]['studans'] = $marked[0]['answer'] ?? '';
+                $data[$key]['studorder'] = $marked[0]['answerorder'] ?? 0;
+                $data[$key]['studcomment'] = $marked[0]['commenttext'] ?? '';
                 $data[$key]['studfreecorrect'] = $stringOut;
             }
         }
@@ -3705,6 +3858,165 @@ class mcqtests extends controller {
         return $items;
     }
 
+    /** Native bank workflow; every mutation requires canonical CSRF and service permissions. */
+    private function bankPage() {
+        header('Cache-Control: private, no-store');
+        $service=$this->getObject('bankservice');
+        if (!$this->objUser->isLoggedIn()) { http_response_code(403); return 'bank_denied_tpl.php'; }
+        $param=function($name,$default='') { $value=$this->getParam($name,$default);return is_string($value)?trim($value):''; };
+        $bankid=$param('bank');$source=$param('source');$setid=$param('set');$target=$param('target');
+        $context=(string)$this->contextCode;$error='';$bank=null;$items=[];$sourceSet=null;$sourceQuestions=[];
+        $csrf=$this->getObject('nativeauthwebcomposition','security')->build()['csrf'];
+        $result=$this->getSession('bank_result',null);$this->unsetSession('bank_result');
+        try {
+            if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
+                if (!$csrf->consume('mcqtests_banks',$param('csrf_token'))) throw new DomainException('bank_expired');
+                $op=$param('op');
+                if ($op==='create') $bankid=$service->create($context,$param('name'));
+                elseif ($op==='share') {
+                    $list=static fn($value)=>array_values(array_filter(array_map('trim',preg_split('/[,\r\n]+/',$value)),static fn($v)=>$v!==''));
+                    $courses=$this->getParam('courses',[]);
+                    if(!is_array($courses))throw new DomainException('bank_course');
+                    if($param('sitewide')==='1')$courses[]='*';
+                    $service->share($bankid,$context,$courses,$param('version'),$list($param('managers')));
+                } elseif ($op==='addtest') $result=$service->add($bankid,$context,$service->fromTest($source,$context));
+                elseif ($op==='addset') {
+                    $indices=$this->getParam('selected',[]);
+                    if (!is_array($indices)) throw new DomainException('bank_selection');
+                    $snapshot=$service->fromSet($setid,$context,$param('version'),$indices,$param('chapter'));
+                    $result=$service->add($bankid,$context,$snapshot['questions']);
+                } elseif ($op==='pull') {
+                    $ids=$this->getParam('selected',[]);
+                    if (!is_array($ids)) throw new DomainException('bank_selection');
+                    $result=$service->pull($bankid,$context,$target,$ids);
+                } else throw new DomainException('bank_invalid');
+                $this->setSession('bank_result',($result??['saved'=>true])+['operation'=>$op]);
+                return $this->nextAction('banks',['bank'=>$bankid,'target'=>$target]+($op==='create'?['source'=>$source,'set'=>$setid]:[]));
+            }
+        } catch (DomainException $e) { $error=$e->getMessage();http_response_code(422); }
+        catch (Throwable $e) { $error='bank_storage';http_response_code(500); }
+        try {
+            if ($bankid!=='') { $bank=$service->access($bankid,$context);$items=$service->items($bankid,$context,$param('filter')); }
+            if ($source!=='') $sourceQuestions=$service->fromTest($source,$context);
+            if ($setid!=='') { $snapshot=$service->fromSet($setid,$context);$sourceSet=$snapshot['set'];$sourceQuestions=$snapshot['questions']; }
+            if ($target!=='') $service->test($target,$context);
+        } catch (DomainException $e) { $error=$e->getMessage();$sourceQuestions=[];$sourceSet=null;http_response_code(403); }
+        $this->setVar('bankPage',[
+            'service'=>$service,'context'=>$context,'bank'=>$bank,'items'=>$items,'banks'=>$service->available($context),
+            'tests'=>$service->teaches($context)?$service->tests($context):[],
+            'error'=>$error,'result'=>$result,'token'=>$csrf->issueForSession('mcqtests_banks'),
+            'source'=>$source,'setid'=>$setid,'sourceSet'=>$sourceSet,'sourceQuestions'=>$sourceQuestions,'target'=>$target
+        ]);
+        return 'banks_tpl.php';
+    }
+
+    /** Reject mixed-course IDs and answer IDs from a different question. */
+    private function authorTargetAllowed($action) {
+        $required=array(
+            'delete'=>array('id'),'reopen'=>array('id','studentId'),
+            'deletequestion'=>array('id','questionId'),'deleteanswer'=>array('questionId','answerId'),
+            'questionup'=>array('id','questionId'),'questiondown'=>array('id','questionId'),
+            'applyaddquestion'=>array('testId'),'applyaddanswer'=>array('testId','questionId'),
+            'applyfreeformanswer'=>array('testId','questionId'),'saveanswer'=>array('testId','questionId'),
+            'addmatchingquestion'=>array('id'));
+        foreach ($required[$action]??array() as $key) {
+            $value=$this->getParam($key,'');
+            if (!is_string($value) || !preg_match('/^[A-Za-z0-9_-]{1,128}$/D',$value)) return false;
+        }
+        // Legacy question-bank records belong to a category rather than a test.
+        $categoryActions=array('addcategoryconfirm','deletecat','adddescconfirm','deletedesc','addrandomshortansconfirm','deletersa');
+        if (in_array($action,$categoryActions,true)) {
+            $categoryIds=array();
+            if (in_array($action,array('addcategoryconfirm','deletecat'),true)) {
+                $categoryIds[]=$this->getParam('id','');
+                if ($action==='addcategoryconfirm') $categoryIds[]=$this->getParam('parentId','');
+                if ($action==='deletecat' && !$categoryIds[0]) return false;
+            } elseif (in_array($action,array('adddescconfirm','deletedesc'),true)) {
+                $id=$this->getParam($action==='deletedesc'?'id':'descid','');
+                if ($id) {
+                    $row=$this->dbDescription->getRow('id',$id);
+                    if (!$row) return false;
+                    $categoryIds[]=$row['categoryid'];
+                } elseif ($action==='deletedesc') return false;
+                if ($action==='adddescconfirm') $categoryIds[]=$this->getParam('desccategoryid','');
+            } else {
+                $id=$this->getParam('id','');
+                if ($id) {
+                    $row=$this->dbQuestions->getRow('id',$id);
+                    if (!$row) return false;
+                    $categoryIds[]=$row['categoryid'];
+                } elseif ($action==='deletersa') return false;
+                if ($action==='addrandomshortansconfirm') $categoryIds[]=$this->getParam('categoryid','');
+            }
+            foreach ($categoryIds as $categoryId) {
+                if ($categoryId==='' || $categoryId===null) {
+                    if (!in_array($action,array('addcategoryconfirm'),true)) return false;
+                    continue;
+                }
+                if (!is_scalar($categoryId)) return false;
+                $category=$this->dbCategory->getRow('id',(string)$categoryId);
+                if (!$category || (string)$category['contextcode']!==(string)$this->contextCode) return false;
+            }
+        }
+        $testId=$this->getQuestionMutationTestId($action);
+        if (in_array($action,array('delete','applyaddtest','reopen','addmatchingquestion'),true)) $testId=$this->getParam('id','');
+        if (in_array($action,array('deletescq','addsimplecalculated','addsimplecalculatedunit'),true)) {
+            $testId=$this->getParam('test','');
+            $id=$this->getParam('id','');
+            if ($id) {
+                $question=$this->dbQuestions->getRow('id',$id);
+                if (!$question || (string)$question['testid']!==(string)$testId) return false;
+            } elseif ($action==='deletescq') return false;
+            if (!$testId) return false;
+            if ($action==='addsimplecalculated') {
+                foreach (array('frmunitcount','frmanscount','updateanscount','frmupunitcount','wccount') as $key) {
+                    $count=$this->getParam($key,'');
+                    if ($count!=='' && $count!==null && (filter_var($count,FILTER_VALIDATE_INT)===false || $count<0 || $count>50)) return false;
+                }
+                foreach (array_merge($_GET,$_POST) as $key=>$value) {
+                    $repository=null;
+                    if ($key==='uhid') $repository=$this->objNumericalOptions;
+                    elseif (preg_match('/^(uhid|utid(?:_update_)?)[0-9]+$/D',$key)) $repository=$this->objNumericalUnit;
+                    elseif (preg_match('/^ansid(?:_update_)?[0-9]+$/D',$key)) $repository=$this->objQnAnswers;
+                    elseif (preg_match('/^calcid(?:_update_)?[0-9]+$/D',$key)) $repository=$this->objQuestionCalculated;
+                    if ($repository && $value!=='' && $value!==null) {
+                        if (!is_string($value) || !$id) return false;
+                        $row=$repository->getRow('id',$value);
+                        if (!$row || (string)$row['questionid']!==(string)$id) return false;
+                    }
+                    if (preg_match('/^[ab]_definition_id_[0-9]+$/D',$key) && $value!=='' && $value!==null) {
+                        if (!is_string($value) || !$id) return false;
+                        $definition=$this->objDSDefinitions->getRow('id',$value);
+                        $dataset=$definition?$this->objDBDataset->getRow('id',$definition['datasetid']):false;
+                        if (!$dataset || (string)$dataset['questionid']!==(string)$id) return false;
+                    }
+                }
+            }
+        }
+        if ($testId!==null && $testId!=='') {
+            $test=$this->dbTestadmin->getRow('id',(string)$testId);
+            if (!is_array($test) || !hash_equals((string)$this->contextCode,(string)$test['context'])) return false;
+            if ($action!=='reopen' && $test['status']==='open') return false;
+        }
+        $qid=(string)$this->getParam('questionId','');
+        if ($qid!=='') {
+            $question=$this->dbQuestions->getRow('id',$qid);
+            $owner=is_array($question)?$this->dbTestadmin->getRow('id',$question['testid']):null;
+            if (!$owner || !hash_equals((string)$this->contextCode,(string)$owner['context']) || $owner['status']==='open'
+                || ($testId && !hash_equals((string)$testId,(string)$question['testid']))) return false;
+        }
+        foreach(array('answerId','correctId','firstans') as $key) {
+            $id=(string)$this->getParam($key,'');if($id==='')continue;
+            $answer=$this->dbAnswers->getRow('id',$id);
+            if (!$answer || $qid==='' || !hash_equals($qid,(string)$answer['questionid'])) return false;
+        }
+        if ($action==='saveanswer') {
+            $id=(string)$this->getParam('correctans','');
+            if ($id!=='') {$answer=$this->dbAnswers->getRow('id',$id);if(!$answer || !hash_equals($qid,(string)$answer['questionid']))return false;}
+        }
+        return true;
+    }
+
     /** Resolve the owning test for any question-structure action. */
     private function getQuestionMutationTestId($action) {
         $byId = array('addnewquestion', 'choosequestiontype', 'choosequestiontype2',
@@ -3722,8 +4034,8 @@ class mcqtests extends controller {
         if (in_array($action, $byQuestion, TRUE)) {
             $questionId = $this->getParam('questionId', NULL);
             if (!empty($questionId)) {
-                $question = $this->dbQuestions->getQuestion($questionId);
-                return empty($question) ? NULL : $question[0]['testid'];
+                $question = is_string($questionId)?$this->dbQuestions->getRow('id',$questionId):false;
+                return empty($question) ? NULL : $question['testid'];
             }
         }
         return NULL;
@@ -3764,11 +4076,12 @@ class mcqtests extends controller {
         if (empty($testId)) {
             return FALSE;
         }
-        $test = $this->dbTestadmin->getTests($this->contextCode, 'id,status', $testId);
-        return !empty($test) && $test[0]['status'] === 'open';
+        $test = $this->dbTestadmin->getRow('id', $testId);
+        return is_array($test) && hash_equals((string)$this->contextCode, (string)$test['context']) && $test['status'] === 'open';
     }
 
     public function getIps($comLab) {
+        if (!is_string($comLab) || !preg_match('/^[A-Za-z0-9_-]{1,100}$/D',$comLab)) return array();
         $contentRoot = $this->objConfig->getcontentBasePath();
         $fileLocation = $contentRoot . '/modules/mcqtests/';
         if (!is_dir($fileLocation)) {
@@ -3789,7 +4102,7 @@ class mcqtests extends controller {
         if (!is_resource($fp)) {
             return $arrIpAddresses;
         }
-        while (($line = fgetcsv($fp, 1024, ",")) !== FALSE) {
+        while (($line = fgetcsv($fp, 1024, ",", '"', "")) !== FALSE) {
             if (isset($line[0]) && $line[0] !== '') {
                 $arrIpAddresses[] = $line[0];
             }
@@ -3850,12 +4163,12 @@ class mcqtests extends controller {
         //insert into questions table
         $questiondata = array();
         $questiondata['testid'] = $this->getParam('id');
-        $questiondata['question'] = $this->getParam('qText');
+        $questiondata['question'] = $this->getObject('script','utilities')->removeScript((string)$this->getParam('qText', ''));
         $questiondata['name'] = $this->getParam('qName');
         $questiondata['hint'] = $this->getParam('hint');
-        $questiondata['questiontext'] = $this->getParam('qText');
+        $questiondata['questiontext'] = $this->getObject('script','utilities')->removeScript((string)$this->getParam('qText', ''));
         $questiondata['mark'] = $this->getParam('qMark');
-        $questiondata['generalfeedback'] = $this->getParam('calcqgenfeedback'); //('generalfeedback');
+        $questiondata['generalfeedback'] = $this->getObject('script','utilities')->removeScript((string)$this->getParam('calcqgenfeedback', '')); //('generalfeedback');
         $questiondata['penalty'] = $this->getParam('qPenalty');
         $questiondata['questiontype'] = $qtype;
 
@@ -3899,7 +4212,7 @@ class mcqtests extends controller {
     public function addNumericalOptions($questionid, $edit=false) {
         $optionsData = array();
         // get info for unit marked
-        if (strlen($this->getParam('unitmarked')) > 0) {
+        if (strlen((string)$this->getParam('unitmarked')) > 0) {
             $unitmarked = 'yes';
         } else {
             $unitmarked = 'no';
@@ -3938,7 +4251,16 @@ class mcqtests extends controller {
         return 'editmatchingquestion_tpl.php';
     }
 
+    private function numericalDraft() {
+        $keys=array('qName','qText','qMark','qPenalty','calcqgenfeedback','aNumerical1','aNumerical2','aNumerical3','mark_1','mark_2','mark_3','unitmode','dispUnit','instructions','penaltyUnit','aUnit');
+        $draft=array();foreach($keys as $key){$value=$this->getParam($key,'');$draft[$key]=is_scalar($value)?mb_substr((string)$value,0,100000):'';}
+        return $draft;
+    }
+
     public function viewNumericalQuestions() {
+        $id=(string)$this->getParam('questionId','');
+        $this->setVar('mode',$id!==''?'edit':'add');
+        $this->setVar('data',$id!==''?$this->dbQuestions->getRow('id',$id):array());
         return 'editnumericalquestion_tpl.php';
     }
 

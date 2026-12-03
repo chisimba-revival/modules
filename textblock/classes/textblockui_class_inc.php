@@ -61,6 +61,9 @@ $GLOBALS['kewl_entry_point_run'])
 */
 class textblockui extends ChisimbaObject
 {
+    private string $revision = "";
+    public $objH, $id, $css_id, $css_class, $show_title, $datecreated, $datemodified, $modified, $creatorid, $modifierid;
+
     
     /**
     * 
@@ -115,11 +118,13 @@ class textblockui extends ChisimbaObject
      */
     public function showAllBlocks($blockType)
     {
+        if (!$this->objUser->isLoggedIn() || !$this->objUser->lookupAdmin($this->objUser->userId())) return '';
         //Create an instance of the database class for this module
         $objDb = $this->getObject("dbtextblock");
-        $ar = $objDb->getAll(" WHERE blockid LIKE '" 
-          . $blockType . "%' ");
+        if (!in_array($blockType, ['text','widetext'], true)) return '';
+        $ar = $objDb->selectPrepared('SELECT * FROM tbl_textblock WHERE blockid LIKE ?', [$blockType.'%']);
         $table = $this->newObject('htmltable', 'htmlelements');
+        $table->css_class = 'chisimba-table';
         $table->cellpadding = 10;
         $icon = $this->getObject('image', 'htmlelements');
         $icon->height="31px";
@@ -127,27 +132,27 @@ class textblockui extends ChisimbaObject
         $icon->src = $this->getResourceUri('images/block-32.png','textblock');
         $iconVw = $icon->show();
         foreach ($ar as $block) {
-            $title = $block['title'];
-            $blockid = $block['blockid'];
+            $title = htmlspecialchars((string)$block['title'], ENT_QUOTES, 'UTF-8');
+            $blockid = htmlspecialchars((string)$block['blockid'], ENT_QUOTES, 'UTF-8');
             $id = $block['id'];
             // Make title clickable to show the contents
-            $title = "<a href=\"javascript:void(0);\" class=\"BLOCK_TITLE\" id=\"BLOCK_$id\">$title</a>";
+            $title = "<summary>$title</summary>";
             $content = $block['blocktext'];
             $content = $this->renderContent($content);
             $content = $this->putInDiv($content, $id);
             $table->startRow(NULL, "ROW_" . $id);
             $table->addCell($iconVw, 30);
             $table->addCell($blockid, 60);
-            $table->addCell($title . $content);
+            $table->addCell('<details>'.$title.$content.'</details>');
             $table->addCell(
-              $this->insertEditIcon($id) 
-              . "&nbsp;" 
-              . $this->insertDelIcon($id), 60
+              '<div class="chisimba-form-actions">'.$this->insertEditIcon($id)
+              . $this->insertDelIcon($id, $objDb->rowRevision($block)).'</div>'
             );        
             $table->endRow();
         }
-        $ret =  $this->makeHeadingListed($blockType);
-        $ret .= $table->show();
+        $ret = $this->makeHeadingListed($blockType);
+        $ret .= $this->getObject('contextualhelp','help')->show('textblock','editing');
+        $ret .= $this->getObject('rowdelete', 'ui')->wrap($table->show());
         return $ret;
     }
     
@@ -191,7 +196,7 @@ class textblockui extends ChisimbaObject
      */
     public function putInDiv($content, $id)
     {
-        return "<div id='BLCONT_$id' class='BLOCK_CONTENT' style='display: none'>$content</div>";
+        return '<div class="BLOCK_CONTENT">'.$content.'</div>';
     }
     
     /**
@@ -264,17 +269,19 @@ class textblockui extends ChisimbaObject
      * @access public
      *  
      */
-    public function insertDelIcon($id)
+    public function insertDelIcon($id, $revision = "")
     {
         if ($this->objUser->isAdmin()) {
-            $delIcon = $this->newObject('geticon', 'htmlelements');
-            $delIcon->setIcon('delete');
-            $delUrl = 'javascript:void(0);';
-            $delLink = new link($delUrl);
-            $delLink->cssId = $id;
-            $delLink->cssClass = "dellink";
-            $delLink->link = $delIcon->show();
-            return $delLink->show();
+            $security = $this->getObject('textblocksecurity','textblock');
+            if (!$this->objUser->lookupAdmin($this->objUser->userId())) return '';
+            return $this->getObject('rowdelete','ui')->render([
+                'url'=>$this->uri(['action'=>'deleteajax'],'textblock'), 'id'=>$id, 'revision'=>$revision,
+                'csrf'=>$security->csrf()->issue('textblock_edit'),
+                'label'=>$this->objLanguage->languageText('word_delete'),
+                'confirm'=>$this->objLanguage->languageText('mod_textblock_delete_confirm','textblock'),
+                'failure'=>$this->objLanguage->languageText('mod_textblock_delete_failure','textblock'),
+                'success'=>$this->objLanguage->languageText('mod_textblock_delete_success','textblock')
+            ]);
         } else {
             return NULL;
         }
@@ -291,8 +298,6 @@ class textblockui extends ChisimbaObject
      */
     public function insertEditIcon($id)
     {
-        $edIcon = $this->newObject('geticon', 'htmlelements');
-        $edIcon->setIcon('edit');
         if ($this->objUser->isAdmin()) {
             $blockType = $this->getParam("action", "text");
             $edUrl = $this->uri(array(
@@ -302,9 +307,9 @@ class textblockui extends ChisimbaObject
                 'id' => $id
                 )
             );
-            $edLink = new link($edUrl);
-            $edLink->link = $edIcon->show();
-            return $edLink->show();
+            return '<a class="chisimba-icon-button" href="'.htmlspecialchars($edUrl, ENT_QUOTES, 'UTF-8').'" aria-label="'
+                .htmlspecialchars($this->objLanguage->languageText('word_edit'), ENT_QUOTES, 'UTF-8').'">'
+                .$this->getObject('iconservice','ui')->render('pencil').'</a>';
         } else {
             return NULL;
         }
@@ -367,6 +372,7 @@ class textblockui extends ChisimbaObject
         $objDb = $this->getObject("dbtextblock", "textblock");
         $arData = $objDb->getBlockById($id);
         if (!empty($arData)) {
+            $this->revision = $objDb->rowRevision($arData[0]);
             foreach ($arData[0] as $key=>$value) {
                 $this->$key =  $value;
             }
@@ -386,6 +392,7 @@ class textblockui extends ChisimbaObject
      */
     public function showEditForm()
     {
+        $this->getObject('textblocksecurity','textblock')->requireAdmin();
         // Serialize language items to Javascript.
         $arrayVars['titlereq'] = "mod_textblock_titlereq";
         $objSerialize = $this->getObject('serializevars', 'utilities');
@@ -394,10 +401,7 @@ class textblockui extends ChisimbaObject
         // Set the mode.
         $mode = $this->mode;
         $id = $this->getParam('id', NULL);
-        // Load the jquery validate plugin.
-        $this->appendArrayVar('headerParams',
-        $this->getJavaScriptFile('plugins/validate/jquery.validate.min.js',
-          'jquery'));
+
         // Load the edit helper Javascript.
         $this->appendArrayVar('headerParams',
           $this->getJavaScriptFile('editblock.js',
@@ -418,10 +422,15 @@ class textblockui extends ChisimbaObject
         $formAction=$this->uri($paramArray);
         $objForm->setAction($formAction);
         $objForm->displayType=3;
+        if ($this->getObject('modules','modulecatalogue')->checkIfRegistered('help')) $objForm->addToForm($this->getObject('contextualhelp','help')->show('textblock','editing'));
+        $token = $this->getObject('textblocksecurity','textblock')->csrf()->issue('textblock_edit');
+        $objForm->addToForm('<input type="hidden" name="csrf_token" value="'.htmlspecialchars($token, ENT_QUOTES, 'UTF-8').'">');
+        $objForm->addToForm('<input type="hidden" name="revision" value="'.$this->revision.'">');
+        $objForm->addToForm('<p id="textblock-save-status" role="status" data-failure="'.htmlspecialchars($this->objLanguage->languageText('mod_textblock_editor_savefailed','textblock'), ENT_QUOTES, 'UTF-8').'"></p>');
         
         // Create an element for the hidden text input for $id.
         $objElement = new textinput("id");
-        $objElement->setValue($id);
+        $objElement->setValue(htmlspecialchars((string)$id, ENT_QUOTES, 'UTF-8'));
         $objElement->fldType="hidden";
         $objForm->addToForm($objElement->show());
         
@@ -456,8 +465,9 @@ class textblockui extends ChisimbaObject
         
         // Create an element for the input of title.
         $objElement = new textinput ("title");
+        $objElement->extra = 'required maxlength="250"';
         if (isset($this->title)) {
-            $objElement->setValue($this->title);
+            $objElement->setValue(htmlspecialchars((string)$this->title, ENT_QUOTES, 'UTF-8'));
         }
         $wsiLabel = new label(
           $this->objLanguage->languageText(
@@ -483,7 +493,7 @@ class textblockui extends ChisimbaObject
           "input_title");
         $objForm->addToForm($wsiLabel->show() 
           . "&nbsp;&nbsp;&nbsp;" 
-          . $objCheck->show()
+          . '<label for="input_show_title">'.$objCheck->show().'</label>'
           . "<br />" . $objElement->show() 
           . "<br /><br />");
         
@@ -491,12 +501,12 @@ class textblockui extends ChisimbaObject
         $objElement = new textinput ("css_class");
         // Set the value of the element to the chosen cssClass.
         if (isset($this->css_class)) {
-            $objElement->setValue($this->css_class);
+            $objElement->setValue(htmlspecialchars((string)$this->css_class, ENT_QUOTES, 'UTF-8'));
         }
         $wsiLabel = new label(
           $this->objLanguage->languageText(
           'mod_textblock_css_class','textblock'),
-          "input_title");
+          "input_css_class");
         $objForm->addToForm($wsiLabel->show()
           . " <br />" . $objElement->show() 
           ."<br /><br />");
@@ -505,12 +515,12 @@ class textblockui extends ChisimbaObject
         // Create input for an alternative cssId to use.
         $objElement = new textinput ("css_id");
         if (isset($this->css_id)) {
-            $objElement->setValue($this->css_id);
+            $objElement->setValue(htmlspecialchars((string)$this->css_id, ENT_QUOTES, 'UTF-8'));
         }
         $wsiLabel = new label(
           $this->objLanguage->languageText(
           'mod_textblock_css_id','textblock'), 
-          "input_title");
+          "input_css_id");
         $objForm->addToForm($wsiLabel->show()
           . " <br />" .$objElement->show() 
           ."<br /><br />");
@@ -555,7 +565,7 @@ class textblockui extends ChisimbaObject
         // Send it back.
         return $this->objH->show() 
           . "<br />\n\n" 
-          . $objForm->show();
+          . '<div class="chisimba-form-card chisimba-form-card--wide chisimba-form-field">'.$objForm->show().'</div>';
     }
     
     /**
@@ -570,7 +580,7 @@ class textblockui extends ChisimbaObject
     public function renderContent($content)
     {
         $objWashout = $this->getObject("washout", "utilities");
-        return $objWashout->parseText($content);
+        return $objWashout->parseText($this->getObject('richtextsanitizer','utilities')->cleanHtml($content));
     }
     
     /**

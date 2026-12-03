@@ -51,6 +51,30 @@ own reusable mechanics. Avoid circular dependencies and declare actual dependenc
 in `register.conf`. Do not build direct ExtJS/vendor integrations into new modules.
 Prefer semantic HTML, CSS, native browser APIs and progressive enhancement.
 
+## Database access is a project rule
+
+**All module persistence must use `dbTable`, directly or through a shared
+Chisimba service backed by `dbTable`.** This applies to core and application
+modules, including new repositories, background jobs and installation hooks.
+
+- Use dbTable CRUD methods or its prepared-query APIs; bind data values rather
+  than interpolating or manually quoting them. Custom SQL belongs behind dbTable.
+- Do not obtain a raw connection with `getDbObj()`, instantiate PDO/MDB2/mysqli,
+  or call driver query, quoting, result or transaction APIs from module code.
+  Driver access belongs only inside the shared framework database implementation.
+- Use shared checked transaction and locking APIs. Preserve the enclosing
+  transaction's ownership; a module must not commit or roll back another caller's
+  work. Use the shared savepoint API when composition requires it.
+- Schema changes use the shared framework schema/catalogue services through
+  guarded, repeatable installation or upgrade paths, never a module-owned driver
+  connection or opportunistic DDL during normal requests.
+- If the abstraction lacks a needed capability, extend the shared framework
+  boundary with appropriate tests instead of bypassing it in a module.
+- Review new and changed persistence for direct driver calls. Existing legacy
+  callers are migration debt, not examples or exceptions for new code. PDO MySQL
+  is the sole supported backend. Verify changed persistence with
+  disposable PDO fixtures, including failure and rollback behaviour.
+
 ## Skin primitives and consistent interaction
 
 **The skin renders the canvas; modules do not invent their own design system.**
@@ -187,3 +211,25 @@ what remains unverified, and any coordinated framework/schema changes. Keep
 commits scoped and state the branch. Local testing/update does not imply production
 deployment permission; honour the user's authorised site and scope. Do not merge
 unrelated feature work merely to share documentation or one fix.
+
+Sites share one versioned codebase; site differences belong in configuration,
+branding and content. Audit deployed source drift before release, reconcile
+newer shared fixes into source, and verify a common manifest. Do not preserve
+site-only module variants or overwrite newer deployed fixes blindly.
+
+## GitHub is authoritative
+
+GitHub must contain completed work. Local-only changes are acceptable while the
+work is actively in progress; commit and push scoped, verified changes before
+calling the task complete. A production deployment alone does not complete the
+handoff. Preserve unrelated work, and report any push blocker explicitly.
+
+## Common development deployments
+
+Merge completed work into and push `release/consolidation-20260930` before it is
+deployed. This is active development, not a stable-release freeze. Use the
+framework's `tools/deployment` complete-source manifest workflow for all sites;
+do not deploy feature branches or retain per-site copies of module code.
+Configuration, content and explicitly inventoried MyHairPlanner private business
+code are separate from the shared source. Detect and reconcile drift before the
+next deployment, rather than silently adopting it as a new baseline.

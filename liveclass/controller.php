@@ -2,6 +2,19 @@
 if (empty($GLOBALS['kewl_entry_point_run'])) die('You cannot view this page directly');
 class liveclass extends controller
 {
+    /** Dependencies and state initialised by this component. */
+    public $auth;
+    public $calendar;
+    public $clock;
+    public $context;
+    public $csrf;
+    public $lang;
+    public $life;
+    public $reminders;
+    public $service;
+    public $sessions;
+    public $user;
+
     const CSRF='liveclass_mutation';
     public function init(){
         $this->user=$this->getObject('user','security');$this->context=$this->getObject('dbcontext','context');$this->sessions=$this->getObject('dbliveclasssessions');
@@ -24,7 +37,7 @@ class liveclass extends controller
     private function cancel(){return $this->stateMutation('cancelled','cancelled');}
     private function end(){if(!$this->validPost())return $this->index('',$this->t('invalid'));$session=$this->session();if(!$session||!$this->auth->canManage($session))return $this->index('',$this->t('forbidden'));if($session['provider_code']==='bigbluebutton'&&$this->service->available())$this->service->end($session);$this->sessions->saveSession($session['id'],array('status'=>'ended','updated_at'=>date('Y-m-d H:i:s')));return $this->view($this->t('ended'));}
     private function stateMutation($status,$message){if(!$this->validPost())return $this->index('',$this->t('invalid'));$session=$this->session();if(!$session||!$this->auth->canManage($session))return $this->index('',$this->t('forbidden'));$this->sessions->saveSession($session['id'],array('status'=>$status,'updated_at'=>date('Y-m-d H:i:s')));if($status==='cancelled'){$this->reminders->cancel($session['id']);$this->calendar->remove($session['calendar_event_id']??'');}return $this->index($this->t($message));}
-    private function common(){ $keys=array('title','heading','intro','add','empty','session_type','context_type','webinar_type','name','description_field','feature_image','feature_image_help','starts','start_date','start_time','date_format_help','duration','record','yes','no','provider','google_meet','zoom','external','bigbluebutton','meeting_url','meeting_url_help','reminders','reminder_24h','reminder_1h','reminder_pending','reminder_queued','reminder_cancelled','reminder_recipients','save','cancel_action','join','join_locked','live_now','session_finished','review_session','start','cancel_session','end','recordings','no_recordings','provider_missing','status_scheduled','status_cancelled','status_ended');$labels=array();foreach($keys as $key)$labels[$key]=$this->t($key);$this->setVar('liveclassLabels',$labels);$this->setVar('liveclassProviderAvailable',$this->service->available()); }
+    private function common(){ $keys=array('title','heading','intro','add','empty','session_type','context_type','webinar_type','session_name','description_field','feature_image','feature_image_help','starts','start_date','start_time','date_format_help','duration','record','yes','no','provider','google_meet','zoom','external','bigbluebutton','meeting_url','meeting_url_help','reminders','reminder_24h','reminder_1h','reminder_pending','reminder_queued','reminder_cancelled','reminder_recipients','save','cancel_action','join','join_locked','live_now','session_finished','review_session','start','cancel_session','end','recordings','no_recordings','provider_missing','status_scheduled','status_cancelled','status_ended');$labels=array();foreach($keys as $key)$labels[$key]=$this->t($key);$this->setVar('liveclassLabels',$labels);$this->setVar('liveclassProviderAvailable',$this->service->available()); }
     private function lockedMessage(){return strtr($this->t('join_locked'),array('{minutes}'=>$this->life->joinWindowMinutes()));}
     private function session(){ $id=$this->param('id');return preg_match('/^[a-f0-9]{32}$/',$id)?$this->sessions->one($id):null; }
     private function validPost(){return strtoupper((string)($_SERVER['REQUEST_METHOD']??''))==='POST'&&$this->csrf->consume(self::CSRF,$this->param('csrf_token'));}

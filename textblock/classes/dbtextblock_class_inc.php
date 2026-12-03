@@ -17,6 +17,7 @@ if (!$GLOBALS['kewl_entry_point_run'])
 */
 class dbtextblock extends dbTable
 {
+    private $objBlock;
 
     /**
     * Constructor method to define the table
@@ -32,11 +33,16 @@ class dbtextblock extends dbTable
     * @param string $blockId the blockId as per tbl_module_blocks.id.
     */
     public function getBlock($blockId)
-    {   
-		$blockArr = $this->objBlock->getBlock($blockId);;
-		$txtBlockId = trim($blockArr['blockname']);
-		$result = $this->getAll(" WHERE blockid = '$txtBlockId'");
-		return $result[0];
+    {
+        $blockArr = $this->objBlock->getRow('id', $blockId);
+        if (!$blockArr || $blockArr['moduleid'] !== 'textblock') {
+            return null;
+        }
+        $result = $this->selectPrepared(
+            'SELECT * FROM tbl_textblock WHERE blockid = ?',
+            [trim($blockArr['blockname'])]
+        );
+        return $result[0] ?? null;
     }
     
     /**
@@ -45,8 +51,7 @@ class dbtextblock extends dbTable
     */
     public function getBlockById($id)
     {   
-        $result = $this->getAll(" WHERE id = '$id'");
-        return $result;
+        return $this->selectPrepared('SELECT * FROM tbl_textblock WHERE id = ?', [$id]);
     }
     
     /** 
@@ -61,9 +66,13 @@ class dbtextblock extends dbTable
      */
     public function getArUsedBlockss($blockType)
     {
-        $sql = "SELECT blockid from tbl_textblock WHERE blockid LIKE '" 
-        . $blockType . "%'";
-        $ar = $this->getArray($sql);
+        if (!in_array($blockType, ['text', 'widetext'], true)) {
+            return null;
+        }
+        $ar = $this->selectPrepared(
+            'SELECT blockid FROM tbl_textblock WHERE blockid LIKE ?',
+            [$blockType . '%']
+        );
         if (!empty($ar)) {
             foreach($ar as $entry) {
                 $newAr[] = $entry['blockid'];
@@ -78,54 +87,61 @@ class dbtextblock extends dbTable
     * Save method for editing a record in this table
     * @param string $mode: edit if coming from edit, add if coming from add
     */
+    /** Revision is captured from the same row as the displayed draft. */
+    public function rowRevision(array $row): string
+    {
+        ksort($row);
+        return hash('sha256', json_encode($row));
+    }
+
+    private function requireRevision(array $row): void
+    {
+        $revision = $this->getParam('revision', '');
+        if (!is_string($revision) || !hash_equals($this->rowRevision($row), $revision)) throw new DomainException('editor_stale');
+    }
+
     public function saveRecord($mode, $userId)
-    {   try
-        {
-            $id=$this->getParam('id', NULL);
-            $blockid = $this->getParam('blockid', NULL);
-            $title = $this->getParam('title', NULL);
-            $blocktext = $this->getParam('blocktext', NULL);
-            $objUser = $this->getObject("user", "security");
-            $showTitle = $this->getParam('show_title', '1');
+    {
+        $id = $this->getParam('id', '');
+        $blockid = $this->getParam('blockid', '');
+        $values = [
+            'blockid' => $blockid,
+            'title' => trim($this->getParam('title', '')),
+            'blocktext' => $this->getObject('richtextsanitizer','utilities')->cleanHtml($this->getParam('blocktext', '')),
+            'css_id' => $this->getParam('css_id', ''),
+            'css_class' => $this->getParam('css_class', ''),
+            'show_title' => $this->getParam('show_title', '') === 'on' ? '1' : '0',
+            'modified' => $this->now()
+        ];
+        return $this->withDatabaseLock('textblock-edit', function () use ($id, $blockid, $mode, $userId, $values) {
+            return $this->transactionWithSavepoint(function () use ($id, $blockid, $mode, $userId, $values) {
+                $duplicates = $this->selectPrepared('SELECT id FROM tbl_textblock WHERE blockid = ? AND id <> ?', [$blockid, $id === '' ? '-' : $id]);
+                if ($duplicates) throw new DomainException('Block slot already used');
+                if ($mode === 'edit') {
+                    $row = $this->getBlockById($id)[0] ?? null;
+                    if (!$row) throw new DomainException('editor_stale');
+                    $this->requireRevision($row);
+                    if (!$this->update('id', $id, $values + ['datemodified'=>$this->now(), 'modifierid'=>$userId])) throw new RuntimeException('Save failed');
+                    return $id;
+                }
+                if ($mode !== 'add') throw new DomainException('Invalid mode');
+                $saved = $this->insert($values + ['datecreated'=>$this->now(), 'creatorid'=>$userId]);
+                if (!$saved) throw new RuntimeException('Save failed');
+                return $saved;
+            });
+        });
+    }
+    public function deleteRecord($id)
+    {
+        return $this->withDatabaseLock('textblock-edit', function () use ($id) {
+            return $this->transactionWithSavepoint(function () use ($id) {
+                $row = $this->getBlockById($id)[0] ?? null;
+                if (!$row) throw new DomainException('editor_stale');
+                $this->requireRevision($row);
+                if (!$this->delete('id', $id)) throw new RuntimeException('Delete failed');
+                return true;
+            });
+        });
+    }
 
-            $showTitle = ($showTitle == 'on')? '1' : '0';
-
-            $cssId = $this->getParam('css_id', NULL);
-            $cssClass = $this->getParam('css_class', NULL);
-            // if edit use update
-            if ($mode=="edit") {
-                $this->update("id", $id, array(
-                'blockid' => $blockid,
-                'title' => $title,
-                'blocktext' => $blocktext,
-                'datemodified' => $this->now(),
-                'modified' => $this->now(),
-                'modifierid' => $objUser->userId(),
-                'css_id' => $cssId,
-                'css_class' => $cssClass,
-                'show_title' => $showTitle));
-
-            }//if
-            // if add use insert
-            if ($mode=="add") {
-                $this->insert(array(
-                'blockid' => $blockid,
-                'title' => $title,
-                'blocktext' => $blocktext,
-                'datecreated' => $this->now(),
-                'creatorid' => $objUser->userId(),
-                'modified' => $this->now(),
-                'css_id' => $cssId,
-                'css_class' => $cssClass,
-                'show_title' => $showTitle));
-
-            }//if
-        } catch (customException $e)
-        {
-        	echo customException::cleanUp($e);
-        	die();
-        }
-    }//function
-
-} //end of class
-?>
+}

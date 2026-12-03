@@ -18,6 +18,13 @@ if (!$GLOBALS['kewl_entry_point_run']) {
  * @version 1.2
  */
 class dbtestadmin extends dbtable {
+    /** Existing service state, explicitly declared for PHP 8.5. */
+    public $table;
+    public $dbQuestions;
+    public $dbAnswers;
+    public $dbResults;
+    public $dbMarked;
+
 
     /**
      * Method to construct the class and initialise the database table.
@@ -28,10 +35,10 @@ class dbtestadmin extends dbtable {
     public function init($tableName = null, $pearDb = null, $errorCallback = 'globalPearErrorHandler') {
         parent::init('tbl_tests');
         $this->table = 'tbl_tests';
-        $this->dbQuestions = &$this->newObject('dbquestions');
-        $this->dbAnswers = &$this->newObject('dbanswers');
-        $this->dbResults = &$this->newObject('dbresults');
-        $this->dbMarked = &$this->newObject('dbmarked');
+        $this->dbQuestions = $this->newObject('dbquestions');
+        $this->dbAnswers = $this->newObject('dbanswers');
+        $this->dbResults = $this->newObject('dbresults');
+        $this->dbMarked = $this->newObject('dbmarked');
 
     }
 
@@ -61,19 +68,16 @@ class dbtestadmin extends dbtable {
      * @return array $data The details of the test or list of tests.
      */
     public function getTests($context, $fields = '*', $id = NULL) {
-        $sql = "SELECT $fields FROM " . $this->table;
-        if ($id) {
-            $sql.= " WHERE id='$id'";
-        } else {
-            $sql.= " WHERE context='$context'";
+        // Field lists come from source callers; values always remain bound parameters.
+        if (!preg_match('/^(?:\*|[a-zA-Z_][a-zA-Z0-9_]*(?:\s*,\s*[a-zA-Z_][a-zA-Z0-9_]*)*)$/D', $fields)) {
+            throw new InvalidArgumentException('Invalid test field list');
         }
-        $sql.= " and testtype not like 'Advanc%' ORDER BY closingdate DESC, name";
-        
-        $data = $this->getArray($sql);
-        if (!empty($data)) {
-            return $data;
-        }
-        return FALSE;
+        $sql = "SELECT $fields FROM " . $this->table . " WHERE context = ?";
+        $params = array($context);
+        if ($id !== null && $id !== '') { $sql .= ' AND id = ?'; $params[] = $id; }
+        $sql .= " AND testtype not like 'Advanc%' ORDER BY closingdate DESC, name";
+        $data = $this->selectPrepared($sql, $params);
+        return $data ?: FALSE;
     }
 
     /**
@@ -85,18 +89,16 @@ class dbtestadmin extends dbtable {
      * @return array $data The details of the test or list of tests.
      */
     public function getTests2($context, $fields = '*', $id = NULL) {
-        $sql = "SELECT $fields FROM " . $this->table;
-        if ($id) {
-            $sql.= " WHERE id='$id'";
-        } else {
-            $sql.= " WHERE context='$context'";
+        // Field lists come from source callers; values always remain bound parameters.
+        if (!preg_match('/^(?:\*|[a-zA-Z_][a-zA-Z0-9_]*(?:\s*,\s*[a-zA-Z_][a-zA-Z0-9_]*)*)$/D', $fields)) {
+            throw new InvalidArgumentException('Invalid test field list');
         }
-        $sql.= " and testtype like 'Advanc%' ORDER BY closingdate DESC, name";
-        $data = $this->getArray($sql);
-        if (!empty($data)) {
-            return $data;
-        }
-        return FALSE;
+        $sql = "SELECT $fields FROM " . $this->table . " WHERE context = ?";
+        $params = array($context);
+        if ($id !== null && $id !== '') { $sql .= ' AND id = ?'; $params[] = $id; }
+        $sql .= " AND testtype like 'Advanc%' ORDER BY closingdate DESC, name";
+        $data = $this->selectPrepared($sql, $params);
+        return $data ?: FALSE;
     }
 
     /**
@@ -211,6 +213,7 @@ class dbtestadmin extends dbtable {
      * @return
      */
     public function setTotal($id, $total) {
+        $pool=$this->getObject('quizbankpool','mcqtests')->config($id);if($pool)$total=(int)$pool['draw_count'];
         return $this->update('id', $id, array('totalmark' => $total));
     }
 
@@ -244,9 +247,9 @@ class dbtestadmin extends dbtable {
 
         $start = ($start == null) ? 0 : $start;
         $count = ($limit == null) ? 20 : $limit;
-        $type = str_replace("-", "", $type);
+        $type = str_replace("-", "", (string) $type);
         if (strlen(trim($type)) > 0) {
-            $courses = str_replace("-", "", $courses);
+            $courses = str_replace("-", "", (string) $courses);
             $type = ($type == 'mcq') ? "'mcq' OR B.questiontype ='tf'" : $type;
             if (strlen(trim($courses)) > 0) {
                 //get the data based on page in grid

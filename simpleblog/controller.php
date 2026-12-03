@@ -15,12 +15,20 @@ class simpleblog extends controller
         $this->csrf=$this->getObject('nativeauthwebcomposition','security')->build()['csrf'];
     }
     public function requiresLogin($action=null)
-    { return !in_array($this->getParam('action','view'),array('view','ajaxById','ajaxByTag','getfeed'),true); }
+    { return !in_array($this->requestedAction(),array('view','ajaxById','ajaxByTag','getfeed'),true); }
+    /** Missing and explicitly empty actions both mean the public listing. */
+    private function requestedAction()
+    {
+        $action=$this->getParam('action','view');
+        if (!is_string($action)) return '__invalid_action__';
+        return trim($action)===''?'view':trim($action);
+    }
     private function param($name,$default='')
     { $value=$this->getParam($name,$default); return is_string($value)?trim($value):''; }
     public function dispatch($action=null)
     {
-        $action=$this->param('action','view');
+        $action=$this->requestedAction();
+        header('Cache-Control: private, no-store');
         $id=$this->param('id',$this->param('postid'));
         $type=$this->param('scope','site'); $scope=$this->param('blogid','site');
         // Old personal/course links keep their explicit blog identity, never the session context.
@@ -82,6 +90,12 @@ class simpleblog extends controller
                 $this->setVar('blogInput',$this->input());return $this->editor($post,$type,$scope);
             }
         }
+        if ($action==='author_suggestions') {
+            if ($post ? !$this->policy->canEdit($post) : !$this->policy->canCreate($type,$scope)) return $this->unavailable();
+            if (($_SERVER['REQUEST_METHOD']??'')!=='GET') { http_response_code(405); return null; }
+            header('Content-Type: application/json; charset=UTF-8');
+            echo json_encode($this->getObject('publishingauthorservice','simpleblog')->suggestions($this->param('query')),JSON_THROW_ON_ERROR);exit;
+        }
         if ($action==='tag_suggestions') {
             if (!$this->policy->canCreate($type,$scope)) return $this->unavailable();
             $terms=$this->service->classification()->creationChoices('simpleblog',$type,$scope,'tag');
@@ -90,6 +104,11 @@ class simpleblog extends controller
             foreach($terms as $term) if($query!=='' && str_starts_with(mb_strtolower($term['name']),$query)) $suggestions[]=$term['name'];
             header('Content-Type: application/json; charset=UTF-8');header('Cache-Control: private, no-store');
             echo json_encode(array_slice($suggestions,0,15));exit;
+        }
+        if ($action==='confirmdelete') {
+            if (!$post || !$this->policy->canEdit($post)) return $this->unavailable();
+            $this->setVar('blogToken',$this->csrf->issue('simpleblog_publish'));
+            return 'confirmdelete_tpl.php';
         }
         if ($action==='edit') return $this->editor($post,$type,$scope);
         if ($action==='preview' || $id!=='') {
@@ -112,7 +131,7 @@ class simpleblog extends controller
         return 'posts_tpl.php';
     }
     private function input()
-    { return array('title'=>$this->param('title'),'content'=>$this->param('content'),'tags'=>$this->param('tags'),'status'=>$this->param('status'),'version'=>$this->param('version'),'blocks'=>$this->getParam('content_blocks',[]),'categories'=>$this->getParam('categories',[]),'undo'=>$this->param('composition_undo'),'active'=>$this->param('composition_active'),'featured_image'=>$this->param('featured_image'),'featured_alt'=>$this->param('featured_alt')); }
+    { return array('author_credit'=>$this->getParam('author_credit',''),'author_kind'=>$this->param('author_plain')==='1'?'':$this->getParam('author_kind',''),'author_id'=>$this->param('author_plain')==='1'?'':$this->getParam('author_id',''),'slug'=>$this->param('slug'),'slug_revision'=>$this->param('slug_revision'),'title'=>$this->param('title'),'content'=>$this->param('content'),'tags'=>$this->param('tags'),'status'=>$this->param('status'),'version'=>$this->param('version'),'required_tier_code'=>$this->param('required_tier_code'),'blocks'=>$this->getParam('content_blocks',[]),'categories'=>$this->getParam('categories',[]),'undo'=>$this->param('composition_undo'),'active'=>$this->param('composition_active'),'featured_image'=>$this->param('featured_image'),'featured_alt'=>$this->param('featured_alt')); }
     private function editor($post,$type,$scope)
     {
         if ($post ? !$this->policy->canEdit($post) : !$this->policy->canCreate($type,$scope)) return $this->unavailable();

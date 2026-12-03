@@ -78,6 +78,16 @@ class dbPostText extends dbTable
     * @param string $post_title Title of the Post
     * @param string $post_text Text if the Post
     */
+    /** Update exactly the original version shown by the edit form. */
+    public function updateRevision($postId, $revision, $title, $text) {
+        return $this->transaction(function () use ($postId, $revision, $title, $text) {
+            $rows = $this->selectPrepared('SELECT id, post_title, post_text FROM tbl_discussion_post_text WHERE post_id = ? AND original_post = 1 LIMIT 1 FOR UPDATE', array($postId));
+            if (!$rows || !hash_equals($revision, hash('sha256', (string)$rows[0]['post_title'] . "\0" . (string)$rows[0]['post_text']))) return false;
+            if ($this->update('id', $rows[0]['id'], array('post_title'=>$title, 'post_text'=>$text)) === false) throw new RuntimeException('Post edit not saved');
+            return true;
+        });
+    }
+
     function updatePostText($post_id, $post_title, $post_text)
     {
         $filter = ' WHERE post_id = "'.$post_id.'" LIMIT 1';
@@ -101,14 +111,23 @@ class dbPostText extends dbTable
     * @param string $language Language NOT to check post for
     * @return array List of languages the post is in.
     */
+    /** Serialize translations for a post; never replace an existing language or original. */
+    public function addTranslation($postId,$title,$body,$language,$userId) {
+        return $this->transaction(function() use($postId,$title,$body,$language,$userId) {
+            $posts=$this->selectPrepared('SELECT id FROM tbl_discussion_post WHERE id=? FOR UPDATE',array($postId));
+            if (!$posts || $this->getTranslatedPost($postId,$language)!==false) return false;
+            $id=$this->insertSingle($postId,$title,$body,$language,0,$userId);
+            if (!$id) throw new RuntimeException('Translation not saved');
+            return $id;
+        });
+    }
+
     function getPostLanguages($id, $language = NULL)
     {
-        $sql = 'SELECT id, language FROM tbl_discussion_post_text WHERE post_id = "'.$id.'" ';
-        if (isset($language)) {
-            $sql .= ' AND language != "'.$language.'" ';
-        }
-
-        return $this->getArray($sql);
+        $sql='SELECT id, language FROM tbl_discussion_post_text WHERE post_id = ?';
+        $params=array($id);
+        if ($language !== null) { $sql.=' AND language <> ?'; $params[]=$language; }
+        return $this->selectPrepared($sql,$params);
     }
 
     /**
@@ -152,7 +171,7 @@ class dbPostText extends dbTable
     */
     function getTranslatedPost($postId, $language)
     {
-        $result = $this->getAll(' WHERE post_id=\''.$postId.'\' AND language=\''.strtolower($language).'\'');
+        $result = $this->selectPrepared('SELECT * FROM tbl_discussion_post_text WHERE post_id = ? AND language = ?',array($postId,strtolower((string)$language)));
 
         if ((is_countable($result) ? count($result) : 0) == 0) {
             return FALSE;

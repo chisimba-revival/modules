@@ -8,6 +8,16 @@
  */
 // set up layout template
 $this->setLayoutTemplate('mcqtests_layout_tpl.php');
+echo '<nav class="chisimba-form-actions chisimba-form-actions--equal">';
+foreach (['add_all'=>['source'=>$data['id']],'browse'=>['target'=>$data['id']]] as $key=>$params) echo '<a class="button chisimba-button-secondary" href="'.htmlspecialchars($this->uri(['action'=>'banks']+$params),ENT_QUOTES,'UTF-8').'">'.$this->getObject('iconservice','ui')->render('library',['decorative'=>true]).'<span>'.$this->objLanguage->languageText('mod_mcqtests_bank_'.$key,'mcqtests').'</span></a>';
+echo '</nav>';
+$pool=$this->getObject('quizbankpool','mcqtests')->config($data['id']);
+if($pool){
+    $pt=fn($key)=>$this->objLanguage->code2Txt('mod_mcqtests_input_'.$key,'mcqtests');
+    echo '<p>'.htmlspecialchars(sprintf($pt('bank_summary'),$pool['bank_count'],$pool['draw_count']).' '.$pt($pool['selection']),ENT_QUOTES,'UTF-8').'</p>';
+    echo '<a class="button chisimba-button-secondary" href="'.htmlspecialchars($this->uri(['action'=>'banks','bank'=>$pool['bankid']]),ENT_QUOTES,'UTF-8').'">'.htmlspecialchars($pt('bank_link'),ENT_QUOTES,'UTF-8').'</a>';
+    echo $this->getObject('contextualhelp','help')->show('mcqtests','quizinput',true);
+}
 // Classes used in this module
 $objHeading = $this->loadClass('htmlheading', 'htmlelements');
 $objTable = $this->loadClass('htmltable', 'htmlelements');
@@ -323,14 +333,8 @@ if (!empty($questions)) {
         }
         $conQuestion = substr($line['question'], 0, $pos) .'...';
 
-        $objConfirm = new confirm();
-        $objConfirm->setConfirm($deleteIcon , $this->uri(array(
-            'action' => 'deletequestion',
-            'questionId' => $line['id'],
-            'id' => $data['id'],
-            'mark' => $line['mark']
-            )) , $lbConfirm);
-        $icons.= $objConfirm->show();
+        $deleteUrl=$this->uri(array('action'=>'deletequestion','questionId'=>$line['id'],'id'=>$data['id']));
+        $icons.='<a class="button chisimba-button-secondary" href="'.htmlspecialchars($deleteUrl,ENT_QUOTES,'UTF-8').'" aria-label="'.htmlspecialchars($deleteLabel,ENT_QUOTES,'UTF-8').'">'.$this->getObject('iconservice','ui')->render('trash-2').'</a>';
         if ($questionEditingLocked) {
             $iconsUD = '';
             $icons = '';
@@ -408,6 +412,7 @@ $objHeading->str = $this->objLanguage->languageText('mod_mcqtests_activatetest',
 echo $objHeading->show();
 
 $form = new form ('activatetest', $this->uri(array('action'=>'activatetest')));
+$form->addToForm('<input type="hidden" name="csrf_token" value="' . htmlspecialchars($this->getObject('nativeauthwebcomposition','security')->build()['csrf']->issue('mcq_manage_' . hash('sha256',(string)$data['id'])), ENT_QUOTES, 'UTF-8') . '">');
 
 $radio = new radio ('status');
 $radio->addOption('inactive', $this->objLanguage->languageText('mod_mcqtests_inactive', 'mcqtests', 'Not Active'));

@@ -70,14 +70,6 @@ class slate extends controller
     private $objLog;
 
     /**
-     *
-     * @var string object Holds the ajax generation object
-     * @access private
-     *
-     */
-    private $objAjax;
-
-    /**
     *
     * Intialiser for the myprofile controller
     * @access public
@@ -85,8 +77,6 @@ class slate extends controller
     */
     public function init()
     {
-        // Load the module block ajax helper.
-        $this->objAjax = $this->getObject('pageblockajax', 'canvas');
         // Get the activity logger class.
         $this->objLog=$this->newObject('logactivity', 'logger');
         // Log this module call.
@@ -111,6 +101,25 @@ class slate extends controller
     {
         //Get action from query string and set default to view
         $action=$this->getParam('action', 'view');
+        $security = $this->getObject('slatesecurity', 'slate');
+        $input = [];
+        foreach (['revision','csrf_token','id','mode','page','title','description','pageId','blockid','side','direction'] as $key) $input[$key] = $this->getParam($key, '');
+        try {
+            $security->check($action, $input, $_SERVER['REQUEST_METHOD'] ?? '');
+        } catch (DomainException $error) {
+            http_response_code($error->getMessage() === 'editor_method' ? 405 : 403);
+            header('Content-Type: text/plain; charset=UTF-8');
+            die($this->getObject('language','language')->languageText('mod_slate_'.$error->getMessage(), 'slate'));
+        }
+        if ($security->canEdit()) {
+            $this->appendArrayVar('headerParams', '<meta name="slate-csrf" content="'.htmlspecialchars($security->csrf()->issue('slate_edit'), ENT_QUOTES, 'UTF-8').'">');
+        }
+        if (in_array($action, ['renderblock','addblock','removeblock','moveblock'], true)) {
+            $result = $this->getObject('slateblockeditor','slate')->handle($action, $input);
+            http_response_code($result['status']);
+            header('Content-Type: application/json; charset=UTF-8');
+            die(json_encode($result));
+        }
         /*
         * Convert the action into a method (alternative to
         * using case selections)
@@ -185,17 +194,14 @@ class slate extends controller
     private function __pagesave()
     {
         $objDb = $this->getObject('dbslatepages', 'slate');
-        $mode = $this->getParam('mode', 'add');
-        if ($mode == 'edit') {
-            $ret = $objDb->savePage();
-            if ($ret) {
-                die($this->getParam('id', NULL));
-            } else {
-                die ('ERROR_DATA_INSERT_FAIL');
-            }
-        } else {
-            $ret = $objDb->addPage();
-            die($ret);
+        try {
+            $ret = $this->getParam('mode', '') === 'edit' ? $objDb->savePage() : $objDb->addPage();
+            header('Content-Type: application/json; charset=UTF-8');
+            die(json_encode(['ok'=>true, 'id'=>$ret, 'revision'=>$objDb->savedRevision]));
+        } catch (Throwable $error) {
+            http_response_code($error->getMessage() === 'editor_stale' ? 409 : 422);
+            header('Content-Type: text/plain; charset=UTF-8');
+            die($this->getObject('language','language')->languageText('mod_slate_'.($error->getMessage() === 'editor_stale' ? 'editor_stale' : 'editor_savefailed'),'slate'));
         }
     }
 
@@ -217,8 +223,16 @@ class slate extends controller
             // retrieve the confirmation code from the querystring
             $id=$this->getParam("id", FALSE);
             if ($id) {
-                $objDb->deletePage($id);
+                try {
+                    if (!$objDb->deletePage($id)) throw new DomainException('editor_stale');
+                } catch (Throwable $error) {
+                    http_response_code($error->getMessage() === 'editor_stale' ? 409 : 422);
+                    header('Content-Type: text/plain; charset=UTF-8');
+                    die($this->getObject('language','language')->languageText('mod_slate_'.($error->getMessage() === 'editor_stale' ? 'editor_stale' : 'editor_savefailed'), 'slate'));
+                }
             }
+            header('Content-Type: text/plain; charset=UTF-8');
+            header('Cache-Control: no-store');
             die("RECORD_DELETED");
         } else {
             die("ILLEGAL_DELETE_NOTADMIN");
@@ -240,65 +254,6 @@ class slate extends controller
         $ret = json_encode($retAr);
         die($ret);
     }
-
-    /**
-    *
-    * Method to render a block for use by the ajax methods when
-    * 'Turn editing on' is enabled.
-    *
-    * @return string The rendered block
-    * @access protected
-    *
-    */
-    protected function __renderblock()
-    {
-        echo $this->objAjax->renderblock();
-        die();
-    }
-
-    /**
-    *
-    * Method to add a block for use by the ajax methods when
-    * 'Turn editing on' is enabled.
-    *
-    * @return string The results of the add action
-    * @access protected
-    *
-    */
-    protected function __addblock()
-    {
-        echo $this->objAjax->addblock();
-        die();
-    }
-
-    /**
-     * Method to remove a context block for use by the ajax methods when
-    * 'Turn editing on' is enabled.
-    *
-    * @return string The results of the remove action
-    * @access protected
-    *
-    */
-    protected function __removeblock()
-    {
-        echo $this->objAjax->removeblock();
-        die();
-    }
-
-    /**
-     * Method to move a context block for use by the ajax methods when
-    * 'Turn editing on' is enabled.
-    *
-    * @return string The results of the move action
-    * @access protected
-    *
-    */
-    protected function __moveblock()
-    {
-        echo $this->objAjax->moveblock();
-        die();
-    }
-
 
     /**
     *

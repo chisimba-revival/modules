@@ -7,10 +7,40 @@ class publishingrenderer extends ChisimbaObject
     public function text($key)
     { return ucfirst($this->getObject('language','language')->code2Txt('mod_simpleblog26_'.$key,'simpleblog')); }
     public static function escape($s) { return htmlspecialchars((string)$s,ENT_QUOTES,'UTF-8'); }
+    /** Listing summaries describe authored prose, not player or gallery controls. */
+    public static function excerpt(array $post)
+    {
+        $content=(string)($post['post_content']??'');
+        $composition=json_decode($post['composition_json']??'',true);
+        if(is_array($composition)&&($composition['version']??null)===1&&is_array($composition['blocks']??null)){
+            $parts=[];
+            foreach($composition['blocks'] as $block){
+                if(in_array($block['type']??'', ['text','hero','reverse_hero','image_left','image_right'],true)&&is_string($block['text']??null))$parts[]=$block['text'];
+            }
+            $content=implode(' ',$parts);
+        }
+        $plainText=static fn($content)=>trim(preg_replace('/\s+/u',' ',html_entity_decode(strip_tags(preg_replace('~</(?:p|h[1-6]|li|section|div)>~i','$0 ',$content)),ENT_QUOTES|ENT_HTML5,'UTF-8')));
+        $plain=$plainText($content);
+        // A video-only post still has authored prose in its caption.
+        if($plain===''&&is_array($composition)&&($composition['version']??null)===1&&is_array($composition['blocks']??null)){
+            $captions=[];foreach($composition['blocks'] as $block)if(($block['type']??'')==='video'&&is_string($block['caption']??null))$captions[]=$block['caption'];
+            $plain=$plainText(implode(' ',$captions));
+        }
+        if(mb_strlen($plain)<=240)return $plain;
+        $short=mb_substr($plain,0,240);
+        $boundary=preg_replace('/\s+\S*$/u','',$short);
+        return rtrim($boundary!==''?$boundary:$short).'…';
+    }
     public function button($label,$icon,$params,$primary=false)
     {
-        return '<a class="button '.($primary?'chisimba-button-primary':'chisimba-button-secondary').'" href="'.self::escape($this->uri($params,'simpleblog')).'">'
+        return '<a class="button '.($primary?'chisimba-button-primary':'chisimba-button-secondary').'" href="'.self::escape($this->publicUrl($params)).'">'
             .$this->getObject('iconservice','ui')->render($icon,array('decorative'=>true)).'<span>'.self::escape($this->text($label)).'</span></a>';
+    }
+    public function publicUrl(array $params): string
+    {
+        $fallback=$this->uri($params,'simpleblog');
+        return ($params['action']??'')==='view' && !empty($params['id'])
+            ? $this->getObject('contentpaths','shorturl')->url('simpleblog',(string)$params['id'],$fallback) : $fallback;
     }
     public function identity($type,$scope)
     {
@@ -19,23 +49,37 @@ class publishingrenderer extends ChisimbaObject
         $course=$this->getObject('dbcontext','context')->getContextDetails($scope);
         return $this->text('context').' — '.($course['title']??$scope).' ('.$scope.')';
     }
+    /** Use only categories visible in the authorised publishing scope. */
+    public function listingTitle($type,$scope,$category='')
+    {
+        $policy=$this->getObject('publishingpolicy','simpleblog');
+        if ($category!=='' && $policy->canRead(['post_type'=>$type,'blogid'=>$scope,'post_status'=>'posted'])) {
+            foreach ($this->getObject('publishingstore','simpleblog')->visibleTerms($type,$scope,'category') as $term) {
+                if ($term['id']===$category) return $term['name'];
+            }
+        }
+        return $this->identity($type,$scope);
+    }
     public function posts($type,$scope,$manage=false,$page=1,$status='all',$search='',$tag='',$year=0,$month=0,$single=false,$category='')
     {
         $policy=$this->getObject('publishingpolicy');
         if (!$policy->validScope($type,$scope) || ($manage && !$policy->canCreate($type,$scope))) return '';
-        $rows=$this->getObject('publishingstore')->listing($type,$scope,$manage?$status:'posted',$page,$search,$tag,$year,$month,$manage&&!$policy->managesScope($type,$scope)?(string)$this->getObject('user','security')->userId():null,$category);
-        $more=!$single && count($rows)>10; $rows=array_slice($rows,0,$single?1:10); $html='';
+        $rows=$this->getObject('publishingstore')->listing($type,$scope,$manage?$status:'posted',$page,$search,$tag,$year,$month,$manage&&!$policy->managesScope($type,$scope)?(string)$this->getObject('user','security')->userId():null,$category,!$manage);
+        $more=!$single && count($rows)>publishingstore::PAGE_SIZE; $rows=array_slice($rows,0,$single?1:publishingstore::PAGE_SIZE); $html='';
         foreach ($rows as $post) {
-            if (!($manage?$policy->canEdit($post):$policy->canRead($post))) continue;
-            $link=$this->uri(array('action'=>$manage?'preview':'view','id'=>$post['id']),'simpleblog');
+            if (!($manage?$policy->canEdit($post):$policy->canDiscover($post))) continue;
+            if (!$manage) $post=$this->getObject('accesspreview')->project($post);
+            $link=$this->publicUrl(array('action'=>$manage?'preview':'view','id'=>$post['id']));
             $html.='<article class="chisimba-publication-card" role="listitem">';
             if(!empty($post['featured_image']))$html.='<div class="chisimba-publication-card__media"><img class="chisimba-publication-card__image" src="'.self::escape($post['featured_image']).'" alt="'.self::escape($post['featured_alt']??'').'" loading="lazy"></div>';
             else $html.='<div class="chisimba-publication-card__media" aria-hidden="true"></div>';
             $html.='<div class="chisimba-publication-card__body"><h2 class="chisimba-publication-card__title"><a href="'.self::escape($link).'">'.self::escape($post['post_title']).'</a></h2>';
             $html.=$this->metadata($post);
-            $html.='<p>'.self::escape(mb_substr(html_entity_decode(strip_tags(preg_replace('~</(?:p|h[1-6]|li|section|div)>~i','$0 ',$post['post_content'])),ENT_QUOTES,'UTF-8'),0,240)).'</p>';
-            if ($manage) $html.='<p>'.self::escape($this->text($post['post_status']==='posted'?'published':'draft')).'</p>'.$this->button('edit','pencil',array('action'=>'edit','id'=>$post['id']));
-            if(!$manage)$html.='<div class="chisimba-publication-card__actions chisimba-form-actions">'.$this->button('read_post','arrow-right',array('action'=>'view','id'=>$post['id'])).'</div>';
+            $html.='<p>'.self::escape(self::excerpt($post)).'</p>';
+            if ($manage) $html.='<p>'.self::escape($this->text($post['post_status']==='posted'?'published':'draft')).'</p>';
+            $actions=$manage?'':$this->button('read_post','arrow-right',array('action'=>'view','id'=>$post['id']));
+            if ($policy->canEdit($post)) $actions.=$this->button('edit','pencil',array('action'=>'edit','id'=>$post['id'])).$this->button('delete','trash-2',array('action'=>'confirmdelete','id'=>$post['id']));
+            $html.='<div class="chisimba-publication-card__actions chisimba-form-actions">'.$actions.'</div>';
             $html.='</div></article>';
         }
         if ($html==='') $html='<p>'.self::escape($this->text('empty')).'</p>';
@@ -61,10 +105,23 @@ class publishingrenderer extends ChisimbaObject
         return $html.'</ul>';
     }
     /** Shared author/date line for cards and full posts. Stored publishing times are UTC. */
+    public static function authorCredit(array $post,$accountName)
+    { return trim((string)($post['author_credit']??''))?:$accountName; }
+    /** Exact publication date for editing; drafts without publication history have no date. */
+    public function editorPublicationDate(array $post)
+    {
+        $raw = $post['published_at'] ?? '';
+        if ($raw === '' && ($post['post_status'] ?? '') === 'posted') $raw = $post['datecreated'] ?? '';
+        $date = DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', (string)$raw, new DateTimeZone('UTC'));
+        if (!$date || $date->format('Y-m-d H:i:s') !== $raw) return '';
+        return '<p class="chisimba-publication-meta">'.self::escape($this->text('published')).': <time datetime="'.self::escape($date->format('c')).'">'.self::escape($date->format('j F Y, H:i').' UTC').'</time></p>';
+    }
     public function metadata(array $post)
     {
         $icons=$this->getObject('iconservice','ui');
-        $author=self::escape($this->getObject('user','security')->fullname($post['userid']));
+        $author=self::escape(self::authorCredit($post,$this->getObject('user','security')->fullname($post['userid'])));
+        $authorUrl=$this->getObject('publishingauthorservice','simpleblog')->link($post);
+        if($authorUrl!=='')$author='<a href="'.self::escape($authorUrl).'">'.$author.'</a>';
         $raw=$post['published_at']??$post['datecreated']??'';
         $date=DateTimeImmutable::createFromFormat('!Y-m-d H:i:s',(string)$raw,new DateTimeZone('UTC'));
         $html='<p class="chisimba-publication-meta"><span>'.$icons->render('user',['decorative'=>true]).$author.'</span>';
@@ -77,17 +134,16 @@ class publishingrenderer extends ChisimbaObject
         }
         return $html.'</p>';
     }
-    public function article(array $post)
+    public function article(array $post, $editorPreview = false)
     {
         $e=array(__CLASS__,'escape');
         $html='<article class="chisimba-form-card chisimba-form-card--wide"><header><h1>'.$e($post['post_title']).'</h1>'.$this->metadata($post).'</header>';
-        $body=!empty($post['composition_json'])
-            ? $this->getObject('compositionservice','contentblocks')->render($this->getObject('compositionservice','contentblocks')->fromPost($post))
-            : $this->getObject('richtextsanitizer','utilities')->cleanHtml($post['post_content']);
+        $body=$this->getObject('accesspreview')->body($post, $editorPreview);
         $html.='<div class="reading-surface">'.$body.'</div>';
+        if (!$editorPreview) $html.=$this->getObject('accesspreview')->cta($post);
         if (trim($post['post_tags']??'')!=='') $html.='<p>'.$e($this->text('tags')).': '.$e($post['post_tags']).'</p>';
         $bio=$this->getObject('authorbiographyservice','userdetails')->forUser($post['userid']);
-        if (trim($bio['biography'])!=='') $html.=$this->getObject('authorbiographyrenderer','userdetails')->person(array_merge($bio,array('userid'=>$post['userid'],'name'=>$this->getObject('user','security')->fullname($post['userid']))));
+        if (empty($post['author_kind']) && trim($post['author_credit']??'')==='' && self::authorCredit($post,$this->getObject('user','security')->fullname($post['userid']))===$this->getObject('user','security')->fullname($post['userid']) && trim($bio['biography'])!=='') $html.=$this->getObject('authorbiographyrenderer','userdetails')->person(array_merge($bio,array('userid'=>$post['userid'],'name'=>$this->getObject('user','security')->fullname($post['userid']))));
         return $html.'</article>';
     }
     private function absolute($url)
@@ -101,8 +157,9 @@ class publishingrenderer extends ChisimbaObject
         $e=static fn($v)=>htmlspecialchars((string)$v,ENT_XML1|ENT_QUOTES,'UTF-8');
         $xml='<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>'.$e($this->identity($type,$scope)).'</title><link>'.$e($this->absolute($this->uri(array('scope'=>$type,'blogid'=>$scope),'simpleblog'))).'</link><description>'.$e($this->text('posts')).'</description>';
         foreach ($this->getObject('publishingstore')->listing($type,$scope) as $post) {
-            if (!$this->getObject('publishingpolicy')->canRead($post)) continue;
-            $url=$this->absolute($this->uri(array('id'=>$post['id']),'simpleblog'));
+            if (!$this->getObject('publishingpolicy')->canDiscover($post)) continue;
+            $post=$this->getObject('accesspreview')->project($post);
+            $url=$this->absolute($this->publicUrl(['action'=>'view','id'=>$post['id']]));
             $published=strtotime(($post['published_at']??$post['datecreated']).' UTC');
             $xml.='<item><pubDate>'.gmdate(DATE_RSS,$published).'</pubDate><title>'.$e($post['post_title']).'</title><link>'.$e($url).'</link><guid isPermaLink="false">'.$e($post['id']).'</guid><description>'.$e(strip_tags($post['post_content'])).'</description></item>';
         }

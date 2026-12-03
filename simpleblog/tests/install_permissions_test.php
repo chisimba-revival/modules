@@ -1,11 +1,14 @@
 <?php
 $GLOBALS['kewl_entry_point_run']=true;
-class dbtable {
+if(is_file(dirname(__DIR__).'/sql/defaultdata.xml'))throw new RuntimeException('Obsolete example blogs must not be reseeded by catalogue updates');
+class ChisimbaObject {
     public function getObject($name,$module) {
+        if($name==='modulesadmin' && $module==='modulecatalogue')return new class {public function listDbTables(){return [];}};
         if($name!=='permissionservice' || $module!=='security')throw new RuntimeException('Unexpected permission mutation');
         return $GLOBALS['permissions'];
     }
 }
+class dbTable extends ChisimbaObject {}
 $GLOBALS['permissions']=new class {
     public $rights=[];
     public function ensureArea($system,$module){if($system!=='chisimba'||$module!=='simpleblog')throw new RuntimeException('Incorrect area');return 'area';}

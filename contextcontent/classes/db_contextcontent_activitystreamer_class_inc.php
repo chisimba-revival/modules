@@ -56,14 +56,23 @@ if (!
  * @see       core
  */
 class db_contextcontent_activitystreamer extends dbtable {
+    /** Dependencies and state initialised by this component. */
+    public $contextCode;
+    public $objContentChapter;
+    public $objContentPages;
+    public $objContentTitles;
+    public $objContext;
+    public $objFiles;
+    public $objUser;
+    public $sessionId;
+
 
     /**
      * Constructor
      */
     public function init($tableName = null, $pearDb = null, $errorCallback = 'globalPearErrorHandler') {
         parent::init('tbl_contextcontent_activitystreamer');
-        $this->_db = $this->objEngine->getDbObj();
-        $this->objUser = & $this->getObject('user', 'security');
+        $this->objUser = $this->getObject('user', 'security');
         //Load content pages
         $this->objContentTitles = $this->getObject('db_contextcontent_titles');
         $this->objContentChapter = $this->getObject('db_contextcontent_contextchapter');
@@ -100,7 +109,7 @@ class db_contextcontent_activitystreamer extends dbtable {
         $row['userid'] = $userId;
         $row['contextcode'] = $contextCode;
         $row['contextitemid'] = $contextItemId;
-        $row['datecreated'] = strftime('%Y-%m-%d %H:%M:%S', time());
+        $row['datecreated'] = date('Y-m-d H:i:s');
         $row['sessionid'] = $this->sessionId;
         $row['modulecode'] = $modulecode;
         $row['pageorchapter'] = $pageorchapter;
@@ -109,7 +118,7 @@ class db_contextcontent_activitystreamer extends dbtable {
         } else {
             $row['description'] = $description;
         }
-        $row['starttime'] = strftime('%Y-%m-%d %H:%M:%S', time());
+        $row['starttime'] = date('Y-m-d H:i:s');
         $row['endtime'] = $sessionendtime;
         return $this->insert($row);
     }
@@ -162,33 +171,29 @@ class db_contextcontent_activitystreamer extends dbtable {
     /** Return the most recent ContextContent page visit for one user in one context. */
     public function getLatestPageVisit($userId, $contextCode)
     {
-        $userId = $this->_db->quote((string) $userId);
-        $contextCode = $this->_db->quote((string) $contextCode);
         $sql = "SELECT contextitemid, description, datecreated
                 FROM tbl_contextcontent_activitystreamer
-                WHERE userid = " . $userId . "
-                  AND contextcode = " . $contextCode . "
+                WHERE userid = ?
+                  AND contextcode = ?
                   AND modulecode = 'contextcontent'
                   AND pageorchapter = 'page'
                   AND contextitemid <> 'x'
                 ORDER BY datecreated DESC, puid DESC LIMIT 1";
-        $rows = $this->getArray($sql);
+        $rows = $this->selectPrepared($sql,[$userId,$contextCode]);
         return (!is_array($rows) || count($rows) === 0) ? FALSE : $rows[0];
     }
 
     /** Count distinct ContextContent pages visited by one user in one context. */
     public function countVisitedPages($userId, $contextCode)
     {
-        $userId = $this->_db->quote((string) $userId);
-        $contextCode = $this->_db->quote((string) $contextCode);
         $sql = "SELECT COUNT(DISTINCT contextitemid) AS visited
                 FROM tbl_contextcontent_activitystreamer
-                WHERE userid = " . $userId . "
-                  AND contextcode = " . $contextCode . "
+                WHERE userid = ?
+                  AND contextcode = ?
                   AND modulecode = 'contextcontent'
                   AND pageorchapter = 'page'
                   AND contextitemid <> 'x'";
-        $rows = $this->getArray($sql);
+        $rows = $this->selectPrepared($sql,[$userId,$contextCode]);
         return (!is_array($rows) || count($rows) === 0) ? 0 : (int) $rows[0]['visited'];
     }
 
@@ -678,107 +683,6 @@ class db_contextcontent_activitystreamer extends dbtable {
         return $this->getAll("WHERE contextcode='" . $contextcode . "'" . $where);
     }
 
-    /**
-     * Return json for context usage logs
-     * @param string $contextcode Context Code
-     * @return json The logs
-     */
-    function jsonContextContextUsage($contextcode, $startdate, $enddate, $studentsonly=TRUE) {
-        $logs = $this->getTimeTakenByEachMember($contextcode, $startdate, $enddate);
-
-        $logCount = ((is_countable($logs) ? count($logs) : 0));
-        $str = '{"logcount":"' . $logCount . '","availableLogs":[';
-        $logArray = array();
-
-        foreach ($logs as $log) {
-            if ($studentsonly) {
-                if ($this->objUser->isContextLecturer($log['userid'], $contextcode)) {
-                    continue;
-                }
-            }
-            if (!empty($log['userid'])) {
-                $infoArray = array();
-                $infoArray['userid'] = $log['userid'];
-                $infoArray['username'] = $log['username'];
-                $userNames = "";
-                $userNames = $userNames . $this->objUser->fullname($log['userid']);
-                $infoArray['fullname'] = $userNames;
-                $infoArray['contextcode'] = $this->contextCode;
-                $infoArray['duration'] = $log['duration'];
-                $logArray[] = $infoArray;
-            }
-        }
-        return json_encode(array(
-            'logcount' => $logCount,
-            'contextlogs' => $logArray
-        ));
-    }
-
-    /**
-     * Return json for contextcontent usage
-     * @param string $contextcode Context Code
-     * @return json The logs
-     */
-    function jsonContextLogs($contextcode, $start, $limit, $startdate, $enddate, $studentsonly=TRUE) {
-
-        $where = " AND (datecreated between '$startdate' and '$enddate')";
-        if (!empty($start) && !empty($limit))
-            $where .= "  LIMIT " . $start . " , " . $limit;
-        else
-            $where .= "";
-
-        $logs = $this->getContextLogs($contextcode, $where);
-
-        $logCount = ((is_countable($logs) ? count($logs) : 0));
-        $str = '{"logcount":"' . $logCount . '","availableLogs":[';
-        $logArray = array();
-
-        foreach ($logs as $log) {
-            if ($studentsonly) {
-                if ($this->objUser->isContextLecturer($log['userid'], $contextcode)) {
-                    continue;
-                }
-            }
-            $infoArray = array();
-            $infoArray['id'] = $log['id'];
-            $infoArray['userid'] = $log['userid'];
-            //Function has bug
-            //$userNames = $this->objUser->getTitle( $log['userid'] ).". ";
-            //Return empty till its fixed
-            $userNames = "";
-            $userNames = $userNames . $this->objUser->fullname($log['userid']);
-            $infoArray['usernames'] = $userNames;
-            $infoArray['contextcode'] = $this->contextCode;
-            $infoArray['modulecode'] = $log['modulecode'];
-            $infoArray['contextitemid'] = $log['contextitemid'];
-            //Get context item title (page or chapter)
-            if ($log['pageorchapter'] == 'page') {
-                $pageDetails = $this->getPage($log['contextitemid'], $contextcode);
-                $pageInfo = $this->objContentPages->pageInfo($pageDetails['titleid']);
-                $infoArray['pageorchapter'] = $log['pageorchapter'];
-                $infoArray['contextitemtitle'] = $pageInfo['menutitle'];
-            } elseif ($log['pageorchapter'] == 'chapter') {
-                $chapterTitle = $this->objContentChapter->getContextChapterTitle($log['contextitemid']);
-                $infoArray['pageorchapter'] = $log['pageorchapter'];
-                $infoArray['contextitemtitle'] = $chapterTitle;
-            } else {
-                $infoArray['pageorchapter'] = $log['pageorchapter'];
-                $infoArray['contextitemtitle'] = " ";
-            }
-            $infoArray['datecreated'] = $log['datecreated'];
-            $infoArray['description'] = $log['description'];
-            $infoArray['starttime'] = $log['starttime'];
-            $infoArray['endtime'] = $log['endtime'];
-            $logArray[] = $infoArray;
-            //}
-        }
-
-        return json_encode(array(
-            'logcount' => $logCount,
-            'contextlogs' => $logArray
-        ));
-    }
-
     /* Returns two datetime values by calculating time randomly from two datetime values. leaves date intact
      * @param datetime $startdate Start datetime
      * @param datetime $endate End datetime
@@ -875,85 +779,6 @@ class db_contextcontent_activitystreamer extends dbtable {
             return array("newstartdate" => $newstartdate, "newenddate" => $newenddate);
         else
             return False;
-    }
-
-    /**
-     * Return comma separated values(CSV) for context logs
-     * @param string $contextcode Context Code
-     * @return csv of the logs
-     */
-    function csvContextLogs($contextcode) {
-        $where = "";
-        $logs = $this->getContextLogs($contextcode, $where);
-
-        $logCount = ((is_countable($logs) ? count($logs) : 0));
-        $list = array();
-        $list = array('id,userid,usernames,contextcode,modulecode,contextitemid,type,contextitemtitle,datecreated,description,starttime,endtime');
-        $csvFile = "logs.csv";
-        $Handle = fopen($csvFile, 'w');
-        //fwrite($Handle, $list);
-        foreach ($list as $line) {
-            fputcsv($Handle, split(',', $line));
-        }
-        foreach ($logs as $log) {
-            //Put $log['endtime'] to == null to return empty fields
-            if (!empty($log['endtime']) || $log['endtime'] == NULL) {
-                //Return empty till its fixed
-                $userNames = "";
-                $userNames = $userNames . $this->objUser->fullname($log['userid']);
-                //Get context item title (page or chapter)
-                $title = '';
-                $pageorchapter = '';
-                if ($log['pageorchapter'] == 'page') {
-                    $pageDetails = $this->getPage($log['contextitemid'], $contextcode);
-                    $pageInfo = $this->objContentPages->pageInfo($pageDetails['titleid']);
-                    $pageorchapter = $log['pageorchapter'];
-                    $title = $pageInfo['menutitle'];
-                } elseif ($log['pageorchapter'] == 'chapter') {
-                    $chapterTitle = $this->objContentChapter->getContextChapterTitle($log['contextitemid']);
-                    $pageorchapter = $log['pageorchapter'];
-                    $title = $chapterTitle;
-                } else {
-                    $title = "";
-                }
-                $list = array($log['id'] . ',' . $log['userid'] . ',' . $userNames . ',' . $this->contextCode . ',' . $log['modulecode'] . ',' . $log['contextitemid'] . ',' . $pageorchapter . ',' . $title . ',' . $log['datecreated'] . ',' . $log['description'] . ',' . $log['starttime'] . ',' . $log['endtime']);
-                foreach ($list as $line) {
-                    fputcsv($Handle, split(',', $line));
-                }
-            }
-        }
-        fclose($Handle);
-        return $csvFile;
-    }
-
-    /**
-     * Return comma separated values(CSV) for context logs
-     * @param string $contextcode Context Code
-     * @return csv of the logs
-     */
-    function csvContextContentUsage($contextcode, $startdate="", $enddate="") {
-        $logs = $this->getTimeTakenByEachMember($contextcode, $startdate, $enddate);
-
-        $logCount = ((is_countable($logs) ? count($logs) : 0));
-        $list = array();
-        $list = array('userid,username,fullname,contextcode,duration');
-        $csvFile = $this->contextCode . "-contextcontent-usage.csv";
-        $Handle = fopen($csvFile, 'w');
-        //fwrite($Handle, $list);
-        foreach ($list as $line) {
-            fputcsv($Handle, split(',', $line));
-        }
-        foreach ($logs as $log) {
-            //Return empty till its fixed
-            $userNames = "";
-            $userNames = $userNames . $this->objUser->fullname($log['userid']);
-            $list = array($log['userid'] . ',' . $log['username'] . ',' . $userNames . ',' . $this->contextCode . ',' . $log['duration']);
-            foreach ($list as $line) {
-                fputcsv($Handle, split(',', $line));
-            }
-        }
-        fclose($Handle);
-        return $csvFile;
     }
 
     /**

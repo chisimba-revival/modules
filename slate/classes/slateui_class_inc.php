@@ -61,6 +61,9 @@ $GLOBALS['kewl_entry_point_run'])
 */
 class slateui extends ChisimbaObject
 {
+    private string $revision = "";
+    public $mode, $page, $link, $title, $description, $id, $datecreated;
+
 
     /**
     *
@@ -164,9 +167,7 @@ class slateui extends ChisimbaObject
      */
     public function showPages()
     {
-        $this->appendArrayVar('headerParams',
-        $this->getJavaScriptFile('slate.js',
-          'slate'));
+        $canEdit = $this->getObject('slatesecurity','slate')->canEdit();
         $objData = $this->getObject("dbslatepages", "slate");
         $arData = $objData->getPages();
         $this->loadClass('htmltable','htmlelements');
@@ -174,11 +175,7 @@ class slateui extends ChisimbaObject
         //----------$this->loadClass('button','htmlelements');
         // Setup table for display layout.
         $table = $this->newObject('htmltable', 'htmlelements');
-        // Edit & delete icons
-        $edIcon = $this->newObject('geticon', 'htmlelements');
-        $edIcon->setIcon('edit');
-        $delIcon = $this->newObject('geticon', 'htmlelements');
-        $delIcon->setIcon('delete');
+        $table->css_class = 'chisimba-table';
         $d = $this->objLanguage->languageText(
               'mod_slate_defaultpage','slate', "The default slate page, it cannot be deleted.");
         $l = $this->objLanguage->languageText(
@@ -193,17 +190,17 @@ class slateui extends ChisimbaObject
         $table->addCell($al->show());
         $table->addCell($l);
         $table->addCell($d);
-        if ($this->objUser->isAdmin()) {
+        if ($canEdit) {
             $table->addCell("");
             $table->addCell("");
         }
         unset($d, $al, $l, $st);
         foreach ($arData as $linkItem) {
             $id = $linkItem['id'];
-            $linkPage = $linkItem['page'];
+            $linkPage = htmlspecialchars((string)$linkItem['page'], ENT_QUOTES, 'UTF-8');
             $linkUrl = $this->uri(array('page' => $linkPage), 'slate');
-            $pageTitle = $linkItem['title'];
-            $pageDesc = $linkItem['description'];
+            $pageTitle = htmlspecialchars((string)$linkItem['title'], ENT_QUOTES, 'UTF-8');
+            $pageDesc = htmlspecialchars((string)$linkItem['description'], ENT_QUOTES, 'UTF-8');
             $activeLink = new link($linkUrl);
             $activeLink->cssClass = "slate_page_link";
             $activeLink->link = $pageTitle;
@@ -214,31 +211,35 @@ class slateui extends ChisimbaObject
             $table->addCell($linkPage);
             $table->addCell($description);
             unset($activeLink);
-            if ($this->objUser->isAdmin()) {
+            if ($canEdit) {
                 $edUrl = $this->uri(array(
                     'action' => 'edit',
                     'mode' => 'edit',
                     'id' => $id
                     )
                 );
-                $delUrl = 'javascript:void(0);';
-                $edLink = new link($edUrl);
-                $edLink->link = $edIcon->show();
-                $delLink = new link($delUrl);
-                $delLink->cssId = $id;
-                $delLink->cssClass = "dellink";
-                $delLink->link = $delIcon->show();
-                $table->addCell($edLink->show());
-                $table->addCell($delLink->show());
+                $table->addCell('<a class="chisimba-icon-button" href="'.htmlspecialchars($edUrl, ENT_QUOTES, 'UTF-8').'" aria-label="'
+                    .htmlspecialchars($this->objLanguage->languageText('word_edit'), ENT_QUOTES, 'UTF-8').'">'
+                    .$this->getObject('iconservice','ui')->render('pencil').'</a>');
+                $table->addCell($this->getObject('rowdelete','ui')->render([
+                    'url'=>$this->uri(['action'=>'delete'],'slate'), 'id'=>$id,
+                    'revision'=>$objData->deleteRevision($linkItem),
+                    'csrf'=>$this->getObject('slatesecurity','slate')->csrf()->issue('slate_edit'),
+                    'label'=>$this->objLanguage->languageText('word_delete'),
+                    'confirm'=>$this->objLanguage->languageText('mod_slate_delete_confirm','slate'),
+                    'failure'=>$this->objLanguage->languageText('mod_slate_delete_failure','slate'),
+                    'success'=>$this->objLanguage->languageText('mod_slate_delete_success','slate')
+                ]));
             }
             $table->endRow();
         }
-        if ($this->objUser->isAdmin()) {
+        if ($canEdit) {
             $ret = '<div class="slate_addlink">' . $this->insertAddIcon('showadd', "Add a page ") . "</div>";
         } else {
             $ret = NULL;
         }
-        return $ret . $table->show() . $ret;
+        return $ret . $this->getObject('contextualhelp','help')->show('slate','editing')
+            . $this->getObject('rowdelete','ui')->wrap($table->show());
     }
 
     /**
@@ -257,10 +258,10 @@ class slateui extends ChisimbaObject
         $ret = "";
         foreach ($arData as $linkItem) {
             $id = $linkItem['id'];
-            $linkPage = $linkItem['page'];
+            $linkPage = htmlspecialchars((string)$linkItem['page'], ENT_QUOTES, 'UTF-8');
             $linkUrl = $this->uri(array('page' => $linkPage), 'slate');
-            $pageTitle = $linkItem['title'];
-            $pageDesc = $linkItem['description'];
+            $pageTitle = htmlspecialchars((string)$linkItem['title'], ENT_QUOTES, 'UTF-8');
+            $pageDesc = htmlspecialchars((string)$linkItem['description'], ENT_QUOTES, 'UTF-8');
             $activeLink = new link($linkUrl);
             $activeLink->cssClass = "slate_page_link";
             $activeLink->link = $pageTitle;
@@ -283,114 +284,25 @@ class slateui extends ChisimbaObject
      */
     public function showPageEditForm()
     {
-        $this->appendArrayVar('headerParams',
-        $this->getJavaScriptFile('editor.js',
-          'slate'));
-        // Serialize language items to Javascript.
-        $arrayVars = array();
-        $arrayVars['status_success'] = "mod_slate_status_success";
-        $arrayVars['status_fail'] = "mod_slate_status_fail";
-        $objSerialize = $this->getObject('serializevars', 'utilities');
-        $objSerialize->languagetojs($arrayVars, 'slate');
-        // Load the jquery validate plugin.
-        $this->appendArrayVar('headerParams',
-        $this->getJavaScriptFile('plugins/validate/jquery.validate.min.js',
-          'jquery'));
-        // Load the HTML elements needed for the form.
-        $this->loadClass('htmltable','htmlelements');
-        $this->loadClass('textinput','htmlelements');
-        $this->loadClass('hiddeninput', 'htmlelements');
-        $mode = $this->mode;
-        $id = $this->getParam('id', NULL);
-        $page = $this->page;
-        $title = $this->title;
-        $description = $this->description;
-        // Table for the form.
-        $table = $this->newObject('htmltable', 'htmlelements');
-
-        // Input for the title.
-        $label = $this->objLanguage->languageText(
-          'mod_slate_pagetitle', 'slate', "Page title");
-        $table->startRow();
-        $table->addCell($label);
-        $textinput = new textinput('title');
-        $textinput->size = 60;
-        $textinput->setValue($title);
-         $textinput->cssClass = 'required';
-        $table->addCell($textinput->show());
-        $table->endRow();
-
-        // Input for the page.
-
-        $label = $this->objLanguage->languageText(
-          'mod_slate_page', 'slate', "Page number for link");
-        $table->startRow();
-        $table->addCell($label);
-        if ($this->mode == 'edit' ) {
-            $textinput = new hiddeninput('page');
-            $extra = $page;
-        } else {
-            $textinput = new textinput('page');
-            $textinput->size = 60;
-            $textinput->cssClass = 'required';
-            $extra = NULL;
+        if (!$this->objUser->isLoggedIn() || !$this->objUser->lookupAdmin($this->objUser->userId())) return '';
+        $this->appendArrayVar('headerParams', $this->getJavaScriptFile('editor.js', 'slate'));
+        $this->getObject('serializevars','utilities')->languagetojs([
+            'status_success'=>'mod_slate_status_success', 'status_fail'=>'mod_slate_status_fail'
+        ], 'slate');
+        $escape = static fn($value) => htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
+        $label = fn($key) => $escape(str_starts_with($key, 'mod_slate_') ? $this->objLanguage->languageText($key, 'slate') : $this->objLanguage->languageText($key));
+        $html = '<form id="form_slatepageEditor" method="post" action="'.$escape($this->uri(['action'=>'pagesave'],'slate')).'" class="chisimba-form-card chisimba-form-card--wide">';
+        $html .= $this->makeHeading();
+        $html .= $this->getObject('contextualhelp','help')->show('slate','editing');
+        foreach (['id'=>$this->getParam('id',''), 'mode'=>$this->mode, 'revision'=>$this->revision,
+            'csrf_token'=>$this->getObject('slatesecurity','slate')->csrf()->issue('slate_edit')] as $name=>$value) {
+            $html .= '<input type="hidden" name="'.$name.'" value="'.$escape($value).'">';
         }
-        $textinput->setValue($page);
-        $table->addCell($textinput->show() . $extra);
-        $table->endRow();
-
-        // Input for the description
-        $label = $this->objLanguage->languageText(
-          'mod_slate_description', 'slate', "Page description");
-        $table->startRow();
-        $table->addCell($label);
-        $textinput = new textinput('description');
-        $textinput->size = 60;
-        $textinput->setValue($description);
-         $textinput->cssClass = 'required';
-        $table->addCell($textinput->show());
-        $table->endRow();
-
-        // Save button
-        $table->startRow();
-        $table->addCell("&nbsp;");
-        $buttonTitle = $this->objLanguage->languageText('word_save');
-        $button = new button('savePage', $buttonTitle);
-        $button->setToSubmit();
-        $table->addCell($button->show());
-        $table->endRow();
-
-        // Insert a message area for Ajax result to display.
-        $msgArea = "<br /><div id='save_results' class='ajax_results'></div>";
-
-        // Add hidden fields for use by JS
-        $hiddenFields = "\n\n";
-        $hidMode = new hiddeninput('mode');
-        $hidMode->cssId = "mode";
-        $hidMode->value = $mode;
-        $hiddenFields .= $hidMode->show() . "\n";
-        $hidId = new hiddeninput('id');
-        $hidId->cssId = "id";
-        $hidId->value = $id;
-        $hiddenFields .= $hidId->show() . "\n\n";
-        // A route back to manage slate.
-        $back = $this->uri(array('action'=>'manage'), 'slate');
-        $this->loadClass('link','htmlelements');
-        $ln = new link($back);
-        $ln->cssClass = "slate_page_link";
-        $label = $this->objLanguage->languageText(
-          'mod_slate_manage', 'slate', "Manage slates");
-        $ln->link = $label;
-        $ret = $ln->show() . "<br />";
-
-         // Createform, add fields to it and display.
-        $formData = new form('slatepageEditor', NULL);
-        $formData->addToForm(
-            $this->makeHeading()
-          . $table->show()
-          . $hiddenFields
-          . $ret . $msgArea);
-        return $formData->show();
+        $html .= '<div class="chisimba-form-field"><label for="input_title">'.$label('mod_slate_pagetitle').'</label><input type="text" id="input_title" name="title" required maxlength="250" value="'.$escape($this->title).'"></div>';
+        $html .= '<div class="chisimba-form-field"><label for="input_page">'.$label('mod_slate_page').'</label><input type="text" id="input_page" name="page" required inputmode="numeric" pattern="[1-9][0-9]{0,8}"'.($this->mode==='edit'?' readonly':'').' value="'.$escape($this->page).'"></div>';
+        $html .= '<div class="chisimba-form-field"><label for="input_description">'.$label('mod_slate_description').'</label><textarea id="input_description" name="description" rows="4" required maxlength="10000">'.$escape($this->description).'</textarea></div>';
+        $html .= '<div class="chisimba-form-actions"><button type="submit">'.$label('word_save').'</button><a href="'.$escape($this->uri(['action'=>'manage'],'slate')).'">'.$label('mod_slate_manage').'</a></div>';
+        return $html.'<p id="save_results" role="status" aria-live="polite"></p></form>';
     }
 
     /**
@@ -408,6 +320,7 @@ class slateui extends ChisimbaObject
         $objDb = $this->getObject('dbslatepages', 'slate');
         $arData = $objDb->getPageById($id);
         if (!empty($arData)) {
+            $this->revision = $objDb->rowRevision($arData[0]);
             foreach ($arData[0] as $key=>$value) {
                 $this->$key =  $value;
             }

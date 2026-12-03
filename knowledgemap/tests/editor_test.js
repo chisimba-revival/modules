@@ -89,6 +89,9 @@ let coloured=fixture();coloured.selectedId='a';let dirtyCount=0;coloured.dirty=(
 coloured.setNodeColour('#123456');coloured.setNodeColour('#abcdef');
 assert.equal(coloured.nodes.get('a').presentation.color,'#abcdef');assert.equal(dirtyCount,2);
 coloured.setNodeColour('invalid');assert.equal(dirtyCount,2);
+let remembered=[];coloured.rememberColour=colour=>remembered.push(colour);
+coloured.setNodeColour('#112233',false);coloured.setNodeColour('#445566',false);coloured.setNodeColour('#445566',true);
+assert.deepEqual(remembered,['#445566']);
 let icons=[{dataset:{knowmapVisibilityIcon:'show'}},{dataset:{knowmapVisibilityIcon:'hide'}}],expanded;
 let disclosure={setAttribute(key,value){expanded=value},querySelectorAll(){return icons}};
 coloured.setVisibilityControl(disclosure,true);assert.equal(expanded,'false');assert.equal(icons[0].hidden,false);assert.equal(icons[1].hidden,true);
@@ -151,3 +154,75 @@ for(const viewport of [[900,600],[1300,400],[600,800]]) {
 assert.equal(JSON.stringify(m.graph),savedGraph);assert.equal(m.root.style.height,'634px');
 context.document.fullscreenElement=m.root;m.sizeViewport();assert.equal(m.root.style.height,'650px');
 console.log('PASS: complete bounds centred across viewport sizes, repeated fits stable, graph unchanged, available height respected');
+
+m=fixture();m.editable=true;m.nodes.get('a').presentation.icon='lucide:leaf';
+m.setSemanticRole('a','quiz');assert.equal(m.nodes.get('a').type,'quiz');assert.equal(m.nodes.get('a').presentation.icon,'lucide:leaf');
+m.setSemanticRole('a','unsupported');assert.equal(m.nodes.get('a').type,'quiz');
+m.setSemanticRole('a','standard');assert.equal(m.nodes.get('a').type,'standard');
+m.editable=false;m.setSemanticRole('a','course');assert.equal(m.nodes.get('a').type,'standard');
+console.log('PASS: explicit semantic roles, independent decorative icons, removal, invalid-role and read-only guards');
+
+m=fixture();m.editable=true;m.selectedId='a';
+const draftForm={elements:{title:{value:'Forest layers'},description:{value:'Pending note'},link:{value:'https://example.invalid/'}}};
+m.root={querySelector(){return draftForm}};
+m.select=n=>{m.selectedId=n.id;draftForm.elements.title.value=n.title;draftForm.elements.description.value=n.description||'';draftForm.elements.link.value='';};
+m.setSemanticRole('a','page');assert.equal(draftForm.elements.title.value,'Forest layers');assert.equal(draftForm.elements.description.value,'Pending note');assert.equal(draftForm.elements.link.value,'https://example.invalid/');assert.equal(m.nodes.get('a').type,'page');
+console.log('PASS: semantic role changes preserve unapplied title, note and link edits');
+
+// Semantic containment and bulk tagging must preserve manual work and notes.
+{
+ const map=fixture();map.editable=true;map.selectedId='b';map.root={querySelector(){return null}};
+ let saves=0;map.dirty=()=>saves++;
+ map.nodes.get('root').type='course';map.nodes.get('a').type='chapter';
+ map.graph.relationships.find(r=>r.to==='b').from='a';map.graph.relationships.find(r=>r.to==='c').from='a';map.graph.relationships.find(r=>r.to==='d').from='b';map.reindex();
+ map.nodes.get('b').description='Unchanged note';map.nodes.get('c').type='quiz';
+ map.setSemanticRole('b','course');assert.notEqual(map.nodes.get('b').type,'course');assert.equal(saves,0);
+ map.assignChapterPages();assert.equal(map.nodes.get('b').type,'page');assert.equal(map.nodes.get('c').type,'quiz');assert.notEqual(map.nodes.get('d').type,'page');assert.equal(map.nodes.get('b').description,'Unchanged note');assert.equal(saves,1);
+ map.assignChapterPages();assert.equal(saves,1);map.setSemanticRole('b','quiz');assert.equal(map.nodes.get('b').type,'quiz');
+ map.nodes.get('root').type='standard';map.nodes.get('b').type='course';map.setSemanticRole('root','course');assert.equal(map.nodes.get('root').type,'standard');
+ map.nodes.get('c').type='course';map.reparent('a','c');assert.equal(map.parentOf('a'),'root');
+ map.editable=false;map.nodes.get('b').type='standard';map.assignChapterPages();assert.equal(map.nodes.get('b').type,'standard');
+ console.log('PASS: nested courses blocked in both directions and on branch moves; bulk tags only unassigned chapter children, preserves notes/manual roles, saves once and is idempotent');
+}
+
+// The browser owns selected text and dialog/form interaction, including copy/paste.
+{
+ const map=fixture();map.editable=true;let handlers={},copied=0,pasted=0,deleted=0;
+ context.document.addEventListener=(name,fn)=>handlers[name]=fn;
+ map.root={contains(){return true},querySelector(){return null},querySelectorAll(){return []}};
+ map.copyBranch=()=>copied++;map.pasteBranch=()=>pasted++;map.deleteSelected=()=>deleted++;map.branchClipboard={};map.bind();
+ let selection='';context.window.getSelection=()=>selection;
+ function target(native=false){return {closest(){return native?{}:null},isContentEditable:false}}
+ function event(t){return {target:t,clipboardData:{setData(){},getData(){return 'Chisimba Knowledge Map branch'}},preventDefault(){this.prevented=true},key:'Delete'}}
+ const dialog=event(target(true));handlers.copy(dialog);handlers.paste(dialog);handlers.keydown(dialog);assert(!dialog.prevented);assert.equal(copied+pasted+deleted,0);
+ selection='This semantic role is not allowed beneath its parent.';const selected=event(target());handlers.copy(selected);handlers.keydown(selected);assert(!selected.prevented);assert.equal(copied+deleted,0);
+ selection='';const branch=event(target());handlers.copy(branch);handlers.paste(branch);assert(branch.prevented);assert.equal(copied,1);assert.equal(pasted,1);
+ console.log('PASS: copying selected preview text stays native; dialogs ignore graph shortcuts; branch copy/paste still works');
+}
+
+// PHP encodes empty presentation maps as []; named array properties disappear in JSON.
+{
+ const map=fixture();map.nodes.get('a').presentation=[];map.reindex();map.selectedId='a';map.nodes.get('a').type='quiz';map.editable=true;
+ const handlers={}, elements={};
+ for(const [key,value] of Object.entries({quizBankCount:'20',quizDrawCount:'8',quizSelection:'fixed'}))elements[key]={value,checkValidity(){return true},reportValidity(){return true},addEventListener(name,handler){handlers[key]=handler}};
+ map.root={querySelector(selector){return selector==='[data-knowmap-node-form]'?{elements}:null},querySelectorAll(){return []}};
+ map.bindSemanticRoles();handlers.quizSelection();
+ const persisted=JSON.parse(JSON.stringify(map.graph)).nodes.find(n=>n.id==='a');
+ assert.deepEqual(persisted.presentation.quizSettings,{bankCount:20,drawCount:8,selection:'fixed'});
+ assert(!Array.isArray(persisted.presentation));
+ elements.quizSelection.value='per_attempt';handlers.quizSelection();assert.equal(JSON.parse(JSON.stringify(map.graph)).nodes.find(n=>n.id==='a').presentation.quizSettings.selection,'per_attempt');
+ console.log('PASS: empty PHP presentation arrays retain both quiz modes and requested counts across browser JSON saves');
+}
+
+// Export is a saved-revision download, never navigation away with a pending draft.
+{
+ const map=fixture();let click;
+ const link={href:'https://example.test/index.php?module=knowledgemap&action=exportmarkdown&revision=1',addEventListener(name,handler){click=handler}};
+ const status={hidden:true};map.root={querySelector(selector){return selector==='[data-knowmap-export]'?link:status}};
+ context.URL=URL;context.window.location={href:'https://example.test/index.php'};
+ map.graph.map={revision:4};map.bindMarkdownExport();map.changeVersion=1;map.savedVersion=0;
+ let prevented=false;click({preventDefault(){prevented=true}});assert(prevented);assert(!status.hidden);
+ map.savedVersion=1;map.saving=true;prevented=false;click({preventDefault(){prevented=true}});assert(prevented);
+ map.saving=false;prevented=false;click({preventDefault(){prevented=true}});assert(!prevented);assert(status.hidden);assert.equal(new URL(link.href).searchParams.get('revision'),'4');
+ console.log('PASS: Markdown export blocks unsaved/pending edits and downloads the latest saved revision');
+}

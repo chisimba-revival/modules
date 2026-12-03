@@ -10,36 +10,12 @@ class sitepages extends controller
         $this->db=$this->getObject('dbsitepages','sitepages');
         $this->user=$this->getObject('user','security');
         $this->cleaner=$this->getObject('htmlcleaner','utilities');
-        $this->ensureRefundPolicy();
+        $modules=$this->getObject('modules','modulecatalogue');
+        if ($modules->checkIfRegistered('shop')) {
+            $this->getObject('compositionservice','contentblocks')->registerType('shop_sale','tag',$this->getObject('salepromotion','shop'));
+            $this->getObject('compositionservice','contentblocks')->registerAttachment('shop_product',$this->getObject('productbuttons','shop'));
+        }
         $this->setLayoutTemplate('layout_tpl.php');
-    }
-    /** Supply the compliance page on every installation without a legacy CMS. */
-    private function ensureRefundPolicy()
-    {
-        if($this->db->findBySlug('refund-and-cancellation-policy')) return;
-        $body=<<<'HTML'
-<p>This policy explains how cancellations and refunds are handled for online courses, memberships and related learning services purchased through this platform.</p>
-<h2>Before you pay</h2>
-<p>The checkout page identifies what you are buying, the price, the billing period and whether access begins immediately. Please review these details before completing payment.</p>
-<h2>One-off course purchases</h2>
-<p>Please contact us promptly if you paid twice, paid the wrong amount, bought the wrong course by mistake, or did not receive the access described at checkout. Valid duplicate and incorrect charges will be refunded.</p>
-<p>Where immediate online access begins at your request, the service has started. A statutory cooling-off right may not apply once a digital service has begun with your consent. We will nevertheless consider a cancellation request fairly, taking account of when it was made, how much of the course was accessed or completed, and any costs already incurred.</p>
-<h2>Memberships and recurring payments</h2>
-<p>You may cancel a recurring membership at any time to prevent its next renewal. Unless the law or the checkout terms require otherwise, access continues until the end of the period already paid for and no further payment will be collected. We do not normally provide a partial refund for an already-started membership period, but we will review service failures, duplicate charges and other exceptional circumstances fairly.</p>
-<h2>Courses requiring manual admission</h2>
-<p>If admission is declined, or a paid course cannot be provided, the applicable course payment will be refunded. Any separate application, assessment or third-party fees will be treated according to the terms displayed before they are paid.</p>
-<h2>If we cancel or cannot provide a service</h2>
-<p>If we cancel a paid course or cannot provide the purchased service, you may choose an appropriate replacement where one is available or receive a refund for the part not provided.</p>
-<h2>How to request a cancellation or refund</h2>
-<p>Use the customer-service contact details published on this site. Include your full name, account email address, the course or membership, payment date, payment reference and a short explanation. Do not send card details.</p>
-<p>We will acknowledge the request, review the account and payment record, and tell you the outcome. Approved refunds are returned through the original payment method where possible. Banks and payment providers may take additional time to show the credit. Where legislation sets a refund deadline, that deadline applies.</p>
-<h2>Payment disputes and unauthorised transactions</h2>
-<p>Tell us immediately if you believe a transaction was unauthorised. We may suspend the related access while the payment provider investigates. This does not prevent you from contacting your bank or exercising any chargeback or statutory right available to you.</p>
-<h2>Your legal rights</h2>
-<p>This policy does not exclude or limit rights that cannot lawfully be excluded, including applicable rights under South African consumer and electronic-transactions legislation. If a course or service is defective, materially different from its description, or not supplied with reasonable care, the remedies required by law remain available.</p>
-<p><strong>Last updated:</strong> 27 August 2026.</p>
-HTML;
-        $this->db->savePage(array('slug'=>'refund-and-cancellation-policy','title'=>'Refund and cancellation policy','body_html'=>$body,'status'=>'published'),'system');
     }
     public function requiresLogin($action)
     {
@@ -48,11 +24,11 @@ HTML;
     public function dispatch($action)
     {
         $action=(string)$action;
-        if($action===''&&$this->canManage())$action='manage';
+        // Public entry routes stay public for every role; management is explicit.
         return match($action){'manage'=>$this->manage(),'save'=>$this->save(),'archive'=>$this->archive(),default=>$this->view()};
     }
-    private function canManage(){return $this->user->isAdmin();}
-    private function text($key){return $this->getObject('language','language')->languageText('mod_sitepages_'.$key,'sitepages');}
+    private function canManage(){return $this->getObject('pagepolicy','sitepages')->canManage();}
+    private function text($key){return html_entity_decode($this->getObject('language','language')->languageText('mod_sitepages_'.$key,'sitepages'),ENT_QUOTES|ENT_HTML5,'UTF-8');}
     private function token()
     {
         $token=(string)$this->getSession('sitepages_csrf');
@@ -67,20 +43,64 @@ HTML;
     private function flash($message){$this->setSession('sitepages_flash',$message);}
     private function labels()
     {
-        $labels=array();foreach(array('title','intro','new','edit','archive','preview','save','cancel','pagetitle','slug','slughelp','content','status','draft','published','empty','forbidden','confirmarchive') as $key)$labels[$key]=$this->text($key);return $labels;
+        $labels=array();foreach(array('title','intro','new','edit','archive','preview','save','cancel','pagetitle','slug','slughelp','content','status','draft','published','empty','forbidden','confirmarchive','allpages','editing','settings','editorhint','viewpage','showtitle','showtitlehelp','showheader','showfooter','chromehelp','reusablelink','reusablehelp') as $key)$labels[$key]=$this->text($key);return $labels;
     }
     private function manage()
     {
+        $this->setVar('sitepagesError', false);
         if(!$this->canManage())$this->setVar('sitepagesDenied',true);
         $edit=false;$id=(string)$this->getParam('id','');if($id!==''&&$this->canManage())$edit=$this->db->find($id);
-        $this->setVar('sitepagesLabels',$this->labels());$this->setVar('sitepagesRows',$this->canManage()?$this->db->activeRows():array());$this->setVar('sitepagesEdit',$edit);$this->setVar('sitepagesCsrf',$this->token());$this->setVar('sitepagesFlash',(string)$this->getSession('sitepages_flash'));$this->setSession('sitepages_flash','');return 'manage_tpl.php';
+        if($id!==''&&$this->canManage()&&!$edit){http_response_code(404);$this->setVar('sitepagesDenied',true);$this->setVar('sitepagesMissingEdit',true);}
+        if($edit && ($path=$this->getObject('contentpaths','shorturl')->current('sitepages',$id))!==''){$edit['version']=dbsitepages::version($edit);$edit['slug']=$path;}
+        $editing=$id!==''||$this->getParam('new','')==='1';
+        $this->setVar('sitepagesEditing',$editing);
+        $this->setVar('sitepagesBlocks',$this->getObject('compositionservice','contentblocks')->fromPost(['composition_json'=>$edit['composition_json']??'','post_content'=>$edit['body_html']??'']));
+        $this->setVar('sitepagesCanLink',$this->user->isAdmin() && $this->getObject('modules','modulecatalogue')->checkIfRegistered('shorturl'));
+        $this->setVar('sitepagesLabels',$this->labels());$this->setVar('sitepagesRows',$this->canManage()&&!$editing?$this->db->activeRows():array());$this->setVar('sitepagesEdit',$edit);$this->setVar('sitepagesCsrf',$this->token());$this->setVar('sitepagesFlash',(string)$this->getSession('sitepages_flash'));$this->setSession('sitepages_flash','');return 'manage_tpl.php';
+    }
+    private function recover(array $input,$message)
+    {
+        $result=$this->manage();
+        $this->setVar('sitepagesEditing',true);
+        $this->setVar('sitepagesEdit',$input);
+        $this->setVar('sitepagesBlocks',$input['blocks']??[]);
+        $this->setVar('sitepagesActive',$this->getParam('composition_active',''));
+        $this->setVar('sitepagesFlash',$this->text($message));
+        $this->setVar('sitepagesError', $message !== 'unsaved');
+        return $result;
     }
     private function save()
     {
-        if(!$this->canManage()||!$this->validPost()){$this->flash($this->text('forbidden'));return $this->nextAction('manage');}
-        $id=(string)$this->getParam('id','');$slug=strtolower(trim((string)$this->getParam('slug','')));$title=trim((string)$this->getParam('title',''));$body=trim((string)$this->getParam('body_html',''));$status=(string)$this->getParam('status','draft')==='published'?'published':'draft';$collision=$this->db->findBySlug($slug);
-        if($title===''||$body===''||!preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/',$slug)||($collision&&(string)$collision['id']!==$id)){$this->flash($this->text('invalid'));return $this->nextAction('manage',$id!==''?array('id'=>$id):array());}
-        $saved=$this->db->savePage(array('slug'=>$slug,'title'=>$title,'body_html'=>$this->cleaner->cleanHtml($body),'status'=>$status),$this->user->userId(),$id);$this->flash($saved?$this->text('saved'):$this->text('invalid'));return $this->nextAction('manage');
+        $input=['id'=>(string)$this->getParam('id',''),'slug'=>strtolower(trim((string)$this->getParam('slug',''))),'title'=>trim((string)$this->getParam('title','')),'body_html'=>(string)$this->getParam('body_html',''),'status'=>$this->getParam('status','draft')==='published'?'published':'draft','show_title'=>$this->getParam('show_title','1')==='1','show_header'=>$this->getParam('show_header','1')==='1','show_footer'=>$this->getParam('show_footer','1')==='1','blocks'=>$this->getParam('content_blocks',[]),'version'=>(string)$this->getParam('version','')];
+        if(!$this->canManage()){http_response_code(403);return $this->manage();}
+        if(!$this->validPost()){http_response_code(403);return $this->recover($input,'expired');}
+        try {
+            if($this->getParam('composition_complete')!=='1')throw new DomainException('invalid');
+            $builder=$this->getObject('compositionservice','contentblocks');$input['blocks']=$builder->validate($input['blocks']);
+            $command=(string)$this->getParam('compose_command','');
+            if($command!==''){
+                $before=array_column($input['blocks'],'id');$input['blocks']=$builder->command($input['blocks'],$command);
+                $result=$this->recover($input,'unsaved');$parts=explode(':',$command);$active=$this->getParam('composition_active','');
+                if(in_array($parts[0],['focus','up','down','before','end','slide','remove_slide'],true))$active=$parts[1];
+                foreach($input['blocks'] as $block)if(!in_array($block['id'],$before,true))$active=$block['id'];
+                $this->setVar('sitepagesActive',$active);return $result;
+            }
+            $body=$builder->render($input['blocks']);
+            if($input['slug']==='') $input['slug']=$this->getObject('contentpaths','shorturl')->enabled() ? '' : $this->getObject('contentpaths','shorturl')::slug($input['title']);
+            $collision=$this->db->findBySlug($input['slug']);
+            if($input['title']===''||mb_strlen($input['title'])>250||($body===''&&!array_filter($input['blocks'],static fn($block)=>$block['type']==='shop_sale'))||($input['slug']!==''&&!preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/',$input['slug']))||($collision&&(string)$collision['id']!==$input['id']))throw new DomainException('invalid');
+            if ($body === '') $body = '<!-- Live sale promotion -->';
+            $saved=$this->db->savePage(['slug'=>$input['slug'],'title'=>$input['title'],'body_html'=>$body,'status'=>$input['status'],'composition_json'=>json_encode(['version'=>1,'show_title'=>$input['show_title'],'show_header'=>$input['show_header'],'show_footer'=>$input['show_footer'],'blocks'=>$input['blocks']],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR),'_expected_version'=>$input['version']],$this->user->userId(),$input['id']);
+            if(!$saved)throw new RuntimeException('failed');
+            if($this->getParam('composition_save_ajax')==='1'){
+                $input['id']=$saved['id'];$input['slug']=$saved['slug'];$input['version']=dbsitepages::version($saved);
+                $result=$this->recover($input,'unsaved');
+                $this->setVar('sitepagesSaved',true);$this->setVar('sitepagesFlash',$this->text('saved'));
+                return $result;
+            }
+            $this->flash($this->text('saved'));return $this->nextAction('manage',['id'=>$saved['id']]);
+        }catch(DomainException $error){return $this->recover($input,in_array($error->getMessage(),['conflict','slug_taken','slug_invalid'],true)?$error->getMessage():'invalid');}
+        catch(Throwable $error){return $this->recover($input,'failed');}
     }
     private function archive()
     {
@@ -88,7 +108,12 @@ HTML;
     }
     private function view()
     {
-        $page=$this->db->findBySlug((string)$this->getParam('slug',''),!$this->canManage());if(!$page||(!$this->canManage()&&($page['status']??'')!=='published'))$this->setVar('sitepagesMissing',$this->text('notfound'));else$this->setVar('sitepagesPage',$page);return 'view_tpl.php';
+        $this->setVar('sitepagesCanEdit', $this->canManage());
+        $id=$this->getParam('id','');
+        $page=is_string($id)&&$id!==''?$this->db->find($id):$this->db->findBySlug((string)$this->getParam('slug','home'),!$this->canManage());if(!$page||(!$this->canManage()&&($page['status']??'')!=='published')){http_response_code(404);$this->setVar('sitepagesMissing',$this->text('notfound'));}else {if(!empty($page['composition_json']))$page['body_html']=$this->getObject('compositionservice','contentblocks')->renderCards($this->getObject('compositionservice','contentblocks')->fromPost($page));else $page['body_html']=$this->cleaner->cleanHtml($page['body_html']);$this->setVar('sitepagesPage',$page);
+            $preferences=json_decode($page['composition_json']??'',true);
+            if(($preferences['show_header']??true)===false){$this->setVar('pageSuppressBanner',true);$this->setVar('pageSuppressToolbar',true);}
+            if(($preferences['show_footer']??true)===false)$this->setVar('suppressFooter',true);}return 'view_tpl.php';
     }
 }
 ?>

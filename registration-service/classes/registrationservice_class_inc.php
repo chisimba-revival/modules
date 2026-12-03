@@ -11,8 +11,18 @@ if (empty($GLOBALS['kewl_entry_point_run'])) {
 
 class registrationservice extends dbTable
 {
+    /** Dependencies and state initialised by this component. */
+    public $objAuthentication;
+    public $objCommunications;
+    public $objCredentials;
+    public $objEvents;
+    public $objIdentity;
+    public $objLegal;
+    public $objPhone;
+    public $objTokens;
+    public $objUsers;
+
     private const TABLE_NAME = 'tbl_registration_service_pending';
-    private const PENDING_TTL = 172800;
     private const VERIFICATION_TTL = 86400;
 
     public function init(
@@ -55,9 +65,18 @@ class registrationservice extends dbTable
         $this->objIdentity = $this->getObject('registrationidentityservice', 'registration-service');
     }
 
+    /** The installation's existing switch governs new public account requests. */
+    public function publicRegistrationEnabled()
+    {
+        return strtoupper(trim((string) $this->objConfig->getallowSelfRegister())) === 'TRUE';
+    }
+
     /** Create pending state only; no canonical account is created or activated. */
     public function createPending(array $request)
     {
+        if (!$this->publicRegistrationEnabled()) {
+            return $this->result(false, 'registration_disabled');
+        }
         $username = $this->username($request['username'] ?? null);
         $email = $this->email($request['emailAddress'] ?? null);
         $firstName = $this->text($request['firstName'] ?? null, 50);
@@ -119,7 +138,7 @@ class registrationservice extends dbTable
             'password_hash' => $passwordHash,
             'status' => 'awaiting_legal_acceptance',
             'correlation_id' => $correlationId,
-            'expires_at' => date('Y-m-d H:i:s', time() + self::PENDING_TTL),
+            'expires_at' => date('Y-m-d H:i:s', time() + 86400 * $this->getObject('registrationguard')->pendingDays()),
             'verified_at' => null,
             'provisioned_user_id' => null,
             'payment_product_code' => null,
@@ -242,32 +261,35 @@ class registrationservice extends dbTable
     public function administrationSummary()
     {
         $cutoff=date('Y-m-d H:i:s',strtotime('-24 hours'));
-        $pending=$this->getArray(
+        $pending=$this->selectPrepared(
             'SELECT id,first_name,surname,email_address,created_at,last_reminder_at FROM '.self::TABLE_NAME
-            .' WHERE status='.$this->quote('awaiting_verification')
-            .' AND created_at<='.$this->quote($cutoff)
-            .' AND expires_at>'.$this->quote(date('Y-m-d H:i:s'))
+            .' WHERE status=?'
+            .' AND created_at<=?'
+            .' AND expires_at>?'
             .' ORDER BY created_at ASC LIMIT 20'
-        );
+        ,['awaiting_verification',$cutoff,date('Y-m-d H:i:s')]);
         return array('unconfirmed'=>is_array($pending)?$pending:array());
     }
 
     /** Send a fresh verification link and supportive message to one stale registration. */
     public function sendAdministratorReminder($pendingId, $actorId)
     {
+        $user=$this->getObject('user','security');
+        if (!$user->isAdmin() || (string)$user->userId() !== (string)$actorId) { return $this->result(false,'permission_denied'); }
         $id=is_scalar($pendingId)?strtolower(trim((string)$pendingId)):'';
         $actor=$this->text($actorId,25);$cutoff=date('Y-m-d H:i:s',strtotime('-24 hours'));
         if(!preg_match('/^[a-f0-9]{32}$/',$id)||$actor===null){return $this->result(false,'invalid_reminder');}
-        $rows=$this->getArray(
-            'SELECT * FROM '.self::TABLE_NAME.' WHERE id='.$this->quote($id)
-            .' AND status='.$this->quote('awaiting_verification').' AND created_at<='.$this->quote($cutoff)
-            .' AND expires_at>'.$this->quote(date('Y-m-d H:i:s')).' LIMIT 2'
-        );
+        $rows=$this->selectPrepared(
+            'SELECT * FROM '.self::TABLE_NAME.' WHERE id=?'
+            .' AND status=? AND created_at<=?'
+            .' AND expires_at>? LIMIT 2'
+        ,[$id,'awaiting_verification',$cutoff,date('Y-m-d H:i:s')]);
         if(!is_array($rows)||count($rows)!==1){return $this->result(false,'reminder_not_available',$id);}
         $pending=$rows[0];
         if(!empty($pending['last_reminder_at'])&&strtotime($pending['last_reminder_at'])>strtotime('-24 hours')){
             return $this->result(false,'reminder_already_sent',$id);
         }
+        if (!$this->getObject('registrationguard')->allowVerificationMail($pending['email_address'])) { return $this->result(false,'rate_limited',$id); }
         $token=$this->objTokens->issue('email_verification','pending_registration',$id,$pending['correlation_id'],self::VERIFICATION_TTL);
         if(empty($token['ok'])||empty($token['rawToken'])){return $this->result(false,'verification_token_failed',$id);}
         $url=rtrim($this->objConfig->getSiteRoot(),'/').'/index.php?module=registration-service&action=verify&token='.rawurlencode($token['rawToken']);
@@ -292,18 +314,58 @@ class registrationservice extends dbTable
         return $this->result(true,'reminder_queued',$id);
     }
 
+    /**
+     * Discard precisely the stale requests visible to administrators. Their
+     * verification links are revoked and personal data is scrubbed; confirmed
+     * or otherwise in-progress accounts can never match this operation.
+     */
+    public function deleteStaleAwaitingVerification($actorId)
+    {
+        $actor=$this->text($actorId,25);$cutoff=date('Y-m-d H:i:s',strtotime('-24 hours'));
+        if($actor===null)return array('ok'=>false,'code'=>'invalid_administrator','deleted'=>0);
+        $this->beginTransaction();
+        $rows=$this->selectPrepared(
+            'SELECT id,correlation_id FROM '.self::TABLE_NAME
+            .' WHERE status=?'
+            .' AND created_at<=?'
+            .' AND expires_at>?'
+            .' ORDER BY created_at ASC LIMIT 20 FOR UPDATE'
+        ,['awaiting_verification',$cutoff,date('Y-m-d H:i:s')]);
+        if(!is_array($rows)){ $this->rollbackTransaction();return array('ok'=>false,'code'=>'pending_registration_read_failed','deleted'=>0); }
+        $now=date('Y-m-d H:i:s');$deleted=0;
+        foreach($rows as $pending){
+            // MDB2 normalises empty strings to SQL NULL. These columns are
+            // required, so use non-personal tombstones while still clearing
+            // every credential and registration identifier.
+            $tombstone='deleted-'.$pending['id'];
+            if(!$this->objTokens->revokePendingRegistrationTokens($pending['id'])
+                ||$this->update('id',$pending['id'],array('username'=>$tombstone,'email_address'=>$tombstone.'@invalid.local','first_name'=>'Deleted','surname'=>'Registration','mobile_number'=>'deleted','identity_document_type'=>'deleted','identity_document_number'=>$tombstone,'password_hash'=>null,'status'=>'deleted','expires_at'=>$now,'updated_at'=>$now))===false
+                ||empty($this->objEvents->append(array('eventType'=>'registration.pending.deleted','subjectType'=>'pending_registration','subjectId'=>$pending['id'],'actorType'=>'user','actorId'=>$actor,'outcome'=>'succeeded','correlationId'=>$pending['correlation_id'],'sourceService'=>'registration-service','metadata'=>array()))['ok'])){
+                $this->rollbackTransaction();return array('ok'=>false,'code'=>'pending_registration_delete_failed','deleted'=>0);
+            }
+            $deleted++;
+        }
+        $this->commitTransaction();return array('ok'=>true,'code'=>'pending_registrations_deleted','deleted'=>$deleted);
+    }
+
     private function prepareAndQueueVerification(array $pending, $returnTo = '')
     {
+        if (!$this->getObject('registrationguard')->allowVerificationMail($pending['email_address'])) {
+            return $this->result(false, 'rate_limited', $pending['id']);
+        }
         if ($pending['status'] !== 'awaiting_verification') {
-            if ($this->update('id', $pending['id'], array(
-                'status' => 'awaiting_verification',
-                'updated_at' => date('Y-m-d H:i:s'),
-            )) === false) {
+            // Do not resurrect a request dismissed while this form was open.
+            if ($this->executePrepared('UPDATE '.self::TABLE_NAME
+                .' SET status=?,updated_at=?'
+                .' WHERE id=? AND status=?'
+                .' AND expires_at>?',['awaiting_verification',date('Y-m-d H:i:s'),$pending['id'],'awaiting_legal_acceptance',date('Y-m-d H:i:s')]) === false) {
                 return $this->result(false, 'verification_state_failed', $pending['id']);
             }
             $pending['status'] = 'awaiting_verification';
         }
 
+        $pending = $this->pending($pending['id'], 'awaiting_verification');
+        if ($pending === null) { return $this->result(false, 'pending_registration_not_ready'); }
         $token = $this->objTokens->issue(
             'email_verification',
             'pending_registration',
@@ -371,7 +433,7 @@ class registrationservice extends dbTable
                 if ($subjectType !== 'pending_registration') {
                     return false;
                 }
-                $pending = $this->pending($subjectId, 'awaiting_verification');
+                $pending = $this->pending($subjectId, 'awaiting_verification', true);
                 if ($pending === null) {
                     return false;
                 }
@@ -406,13 +468,13 @@ class registrationservice extends dbTable
             return $this->result(false, 'invalid_pending_registration');
         }
         $this->beginTransaction();
-        $rows = $this->getArray(
+        $rows = $this->selectPrepared(
             'SELECT * FROM ' . self::TABLE_NAME
-            . ' WHERE id = ' . $this->quote($pendingId)
+            . ' WHERE id = ' . '?'
             . " AND status = 'verified'"
-            . ' AND expires_at > ' . $this->quote(date('Y-m-d H:i:s'))
+            . ' AND expires_at > ' . '?'
             . ' LIMIT 2 FOR UPDATE'
-        );
+        ,[$pendingId,date('Y-m-d H:i:s')]);
         if (!is_array($rows) || count($rows) !== 1) {
             $this->rollbackTransaction();
             return $this->result(false, 'pending_registration_not_verified');
@@ -695,19 +757,19 @@ class registrationservice extends dbTable
         return array('ok' => true, 'code' => 'password_recovered', 'userId' => $userId);
     }
 
-    private function pending($id, $status)
+    private function pending($id, $status, $lock = false)
     {
         $id = is_scalar($id) ? strtolower(trim((string) $id)) : '';
         if (!preg_match('/^[a-f0-9]{32}$/', $id)) {
             return null;
         }
-        $rows = $this->getArray(
+        $rows = $this->selectPrepared(
             'SELECT * FROM ' . self::TABLE_NAME
-            . ' WHERE id = ' . $this->quote($id)
-            . ' AND status = ' . $this->quote($status)
-            . ' AND expires_at > ' . $this->quote(date('Y-m-d H:i:s'))
-            . ' LIMIT 2'
-        );
+            . ' WHERE id = ' . '?'
+            . ' AND status = ' . '?'
+            . ' AND expires_at > ' . '?'
+            . ' LIMIT 2' . ($lock ? ' FOR UPDATE' : '')
+        ,[$id,$status,date('Y-m-d H:i:s')]);
         return is_array($rows) && count($rows) === 1 ? $rows[0] : null;
     }
 
@@ -730,13 +792,13 @@ class registrationservice extends dbTable
             return null;
         }
         $quoted = array_map(array($this, 'quote'), $statuses);
-        $rows = $this->getArray(
+        $rows = $this->selectPrepared(
             'SELECT * FROM ' . self::TABLE_NAME
-            . ' WHERE id = ' . $this->quote($id)
+            . ' WHERE id = ' . '?'
             . ' AND status IN (' . implode(',', $quoted) . ')'
-            . ' AND expires_at > ' . $this->quote(date('Y-m-d H:i:s'))
+            . ' AND expires_at > ' . '?'
             . ' LIMIT 2'
-        );
+        ,[$id,date('Y-m-d H:i:s')]);
         return is_array($rows) && count($rows) === 1 ? $rows[0] : null;
     }
 
@@ -751,13 +813,13 @@ class registrationservice extends dbTable
         if (!in_array($column, $allowed, true)) {
             return null;
         }
-        $rows = $this->getArray(
+        $rows = $this->selectPrepared(
             'SELECT id, username, email_address, status FROM ' . self::TABLE_NAME
-            . ' WHERE ' . $column . ' = ' . $this->quote($value)
+            . ' WHERE ' . $column . ' = ' . '?'
             . " AND status IN ('awaiting_legal_acceptance','awaiting_verification','verified')"
-            . ' AND expires_at > ' . $this->quote(date('Y-m-d H:i:s'))
+            . ' AND expires_at > ' . '?'
             . ' LIMIT 1'
-        );
+        ,[$value,date('Y-m-d H:i:s')]);
         return is_array($rows) && count($rows) === 1 ? $rows[0] : null;
     }
 
@@ -887,13 +949,7 @@ class registrationservice extends dbTable
             && !preg_match('/[\x00-\x1F\x7F]/', $value) ? $value : null;
     }
 
-    private function quote($value)
-    {
-        $database = $this->objEngine->getDbObj();
-        return method_exists($database, 'quoteSmart')
-            ? $database->quoteSmart((string) $value)
-            : "'" . str_replace("'", "''", (string) $value) . "'";
-    }
+
 
     private function result($ok, $code, $pendingId = null)
     {

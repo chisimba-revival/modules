@@ -421,31 +421,11 @@
             $objLayer = $this->newObject('layer', 'htmlelements');
             $this->loadClass('htmltable', 'htmlelements');
 
-			$this->_objQuery->loadCornerPlugin();
-
-			ob_start();
-			?>
-			<script type="text/javascript">
-				jQuery(function(){
-			        jQuery('#cpanel div.icon a').corner();
-			        jQuery('#cpanel div.icon a:hover').corner();
-			        jQuery('#cpanel div.icon').corner();
-			        //jQuery('.smallicon').corner();
-			    });
-			</script>
-			<?php
-			$script = ob_get_contents();
-			ob_end_clean();
-
-			$this->appendArrayVar('headerParams', $script);
-
-
             $tbl = new htmltable();
             $tbl->cellspacing = '5';
             $tbl->cellpadding = '5';
             $tbl->width = "45%";
 			$tbl->border = '0';
-            $tbl->align = "left";
 
             $link = $this->newObject('link', 'htmlelements');
             $objIcon = $this->newObject('geticon', 'htmlelements');
@@ -570,6 +550,7 @@
 
             $objLayer->str = $tbl->show();
             $objLayer->id = 'cpanel';
+            $objLayer->cssClass = 'chisimba-icon-panel';
             $fboxcontent = $objLayer->show();
 
             return $this->objFeatureBox->showContent('',$fboxcontent);
@@ -1962,12 +1943,7 @@
 					});
 				});
 				
-                jQuery(document).ready(function(){
-                    jQuery('#btnaddcontent').livequery('click',function(){
-                        alert(jQuery('#menuSelection').html());
-                        //document.href.location = '?module=cmsadmin&amp;action=addcontent';
-                    });
-                });
+
 			</script>";
 			
 			$this->appendArrayVar('headerParams', $script);
@@ -6828,6 +6804,7 @@ $this->appendArrayVar('headerParams', $script);
     */
         public function getDeleteConfirmForm($id = '', $type = 'flagoption')
         {
+            $permissionToken = $type === 'userperm' ? $this->getObject('permissionrequest', 'cmsadmin')->tokenField() : '';
 
 $innerHtml = <<<HTSRC
 <table>
@@ -6837,6 +6814,7 @@ $innerHtml = <<<HTSRC
 <tr>
     <td align="center">
         <form action="?module=cmsadmin&action=delete{$type}&confirm=yes&id={$id}" method="POST">
+            {$permissionToken}
             <input id="rm_{$id}" value = 'Yes' type="submit" style="width:50px;"/>
             <input type="button" onclick='Boxy.get(this).hide(); return false' value="No" style="width:50px;"/>
             <input type="button" onclick='Boxy.get(this).hide(); return false' value="Cancel" style="width:50px;"/>
