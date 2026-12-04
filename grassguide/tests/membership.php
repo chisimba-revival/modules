@@ -5,7 +5,7 @@ $new=$service->save(bin2hex(random_bytes(16)),['revision'=>'0','genus'=>'Fixture
 ggCheck($new['common_name']==='' && $new['state']==='draft','Scientific name alone creates a species');
 $id=$new['id'];
 $photo=$service->saveMedia($id,bin2hex(random_bytes(16)),['revision'=>'0','kind'=>'image','role'=>'habit','state'=>'active','source_url'=>'https://example.org/fixture','image_url'=>'https://example.org/photo.jpg','alt_text'=>'Fixture grass','creator'=>'Fixture','licence'=>'CC-BY-4.0']);
-$service->queueEnrichment();ggCheck(count($service->enrichmentJobs($id))===5,'New species receives provider jobs');
+$service->queueEnrichment();ggCheck(count($service->enrichmentJobs($id))===count(grassguideproviders::HOSTS),'New species receives provider jobs');
 $beforeMedia=$service->mediaFor($id);
 $present=fn()=>in_array($id,array_column($rights->appExport()['species'],'id'),true);
 ggCheck($present(),'New draft is included in app catalogue');

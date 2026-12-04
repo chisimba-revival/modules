@@ -3,7 +3,7 @@
 if (empty($GLOBALS['kewl_entry_point_run'])) die('No direct access');
 class grassguideproviders extends ChisimbaObject
 {
-    public const HOSTS=['grassbase'=>'zenodo.org','kew'=>'species-ws.data.kew.org','gbif'=>'api.gbif.org','wikipedia'=>'en.wikipedia.org','inaturalist'=>'api.inaturalist.org'];
+    public const HOSTS=['grassbase'=>'zenodo.org','kew'=>'species-ws.data.kew.org','gbif'=>'api.gbif.org','wikipedia'=>'en.wikipedia.org','inaturalist'=>'api.inaturalist.org','commons'=>'commons.wikimedia.org'];
     public const MATCHING_VERSION=2;
     public function init() {}
     /** Only names asserted by taxonomy providers, never free-text editorial synonyms. */
@@ -25,8 +25,9 @@ class grassguideproviders extends ChisimbaObject
         // A database provider lock spans each job, including this pacing interval.
         usleep(1100000);
         $url='https://'.self::HOSTS[$provider].$path.($query?'?'.http_build_query($query,'','&',PHP_QUERY_RFC3986):'');
-        $r=$this->getObject('publicjsontransport','utilities')->get($url,array_values(self::HOSTS),'Chisimba-GrassGuide/0.004 (+https://github.com/chisimba-revival/modules; noncommercial botanical guide)');
+        $r=$this->getObject('publicjsontransport','utilities')->get($url,array_values(self::HOSTS),'Chisimba-GrassGuide/0.047 (+https://kengalearn.com; support@kengasolutions.com)');
         if (!$r['ok']) throw new GrassguideProviderException((int)$r['status'],(int)$r['retry_after']);
+        if(isset($r['data']['error']))throw new GrassguideProviderException(in_array($r['data']['error']['code']??'',['maxlag','ratelimited'],true)?429:503,60);
         return $r['data'];
     }
     public static function plain($value,int $limit=12000): string
@@ -45,6 +46,44 @@ class grassguideproviders extends ChisimbaObject
         if($provider==='grassbase'&&!empty($species['_taxonomy']['regional_treatment']))return $result;
         return $this->$provider($species,$result);
     }
+    /** Commons is a missing-photo fallback, not a general image search. */
+    private function commons(array $s,array $r): array
+    {
+        foreach($s['_existing_media']??[] as $m)if(($m['kind']??'')==='image'&&($m['state']??'')==='active')return $r+['skipped'=>'existing_image'];
+        $names=self::names($s);$files=[];
+        foreach(array_slice($names,0,12) as $name){
+            $x=$this->request('wikipedia','/w/api.php',['action'=>'query','format'=>'json','prop'=>'pageimages|pageprops','piprop'=>'name','pilicense'=>'free','titles'=>$name,'redirects'=>1]);
+            foreach($x['query']['pages']??[] as $page)if(!isset($page['missing'])&&!isset($page['pageprops']['disambiguation'])&&in_array($page['title']??'',$names,true)&&!empty($page['pageimage']))$files[]='File:'.$page['pageimage'];
+            // Exact species categories only; no recursive categories or fuzzy filenames.
+            $x=$this->request('commons','/w/api.php',['action'=>'query','format'=>'json','list'=>'categorymembers','cmtitle'=>'Category:'.$name,'cmtype'=>'file','cmlimit'=>8]);
+            foreach($x['query']['categorymembers']??[] as $page)if(($page['ns']??0)===6)$files[]=$page['title'];
+            if($files)break;
+        }
+        foreach(array_slice(array_unique($files),0,9) as $file){
+            $x=$this->request('commons','/w/api.php',['action'=>'query','format'=>'json','prop'=>'imageinfo','titles'=>$file,'iiprop'=>'url|mime|extmetadata','iiurlwidth'=>1000,'iiextmetadatalanguage'=>'en']);
+            foreach($x['query']['pages']??[] as $page){
+                $i=$page['imageinfo'][0]??[];$meta=$i['extmetadata']??[];
+                if(isset($page['missing'])||isset($i['filehidden'])||!in_array($i['mime']??'',['image/jpeg','image/png','image/webp'],true))continue;
+                $licence=strtoupper(str_replace(' ','-',self::plain($meta['LicenseShortName']['value']??'',80)));
+                if($licence==='CC0')$licence='CC0-1.0';
+                if(!in_array($licence,['CC0-1.0','CC-BY-3.0','CC-BY-SA-3.0','CC-BY-4.0','CC-BY-SA-4.0'],true))continue;
+                $licenseUrl=$meta['LicenseUrl']['value']??'';
+                $expected=$licence==='CC0-1.0'?'publicdomain/zero/1.0':('licenses/'.strtolower(str_replace(['CC-','-3.0','-4.0'],['','',''],$licence)).'/'.substr($licence,-3));
+                if(!preg_match('~^https?://creativecommons\.org/'.preg_quote($expected,'~').'/?$~D',$licenseUrl))continue;
+                $creator=self::plain($meta['Artist']['value']??'',300);$url=$i['thumburl']??$i['url']??'';
+                $id=(string)($page['pageid']??'');
+                if($creator===''||!preg_match('/^[1-9][0-9]*$/D',$id)||!str_starts_with($url,'https://upload.wikimedia.org/'))continue;
+                $source='https://commons.wikimedia.org/wiki/'.rawurlencode(str_replace(' ','_',$page['title']));
+                $media=['external_id'=>'commons:'.$id,'kind'=>'image','role'=>'other','state'=>'active','source_url'=>$source,'image_url'=>$url,'youtube_id'=>'','caption'=>self::plain($meta['ImageDescription']['value']??'',1000)?:$s['scientific_name'],'alt_text'=>$s['scientific_name'].' (Wikimedia Commons photograph)','creator'=>$creator,'licence'=>$licence,'rights_note'=>'Wikimedia Commons; '.self::plain($meta['Credit']['value']??'',1000).' Licence: '.self::plain($meta['LicenseUrl']['value']??'',500).'; retrieved '.gmdate('c').'. Source identification requires editorial review.'];
+                $blocked=false;foreach($s['_existing_media']??[] as $m)if(($m['_external_id']??'')===$media['external_id']||($m['source_url']??'')===$source||self::samePhoto($m,$media)){$blocked=true;break;}
+                if($blocked)continue;
+                $r['media'][]=$media;$r['matched']=true;
+                if(count($r['media'])>=3)return $r;
+            }
+        }
+        return $r;
+    }
+
     private function grassbase(array $s,array $r): array
     {
         // Versioned, checksum-verified subset fetched through the Zenodo records API.

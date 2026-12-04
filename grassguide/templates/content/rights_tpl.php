@@ -1,7 +1,12 @@
 <?php
 if (empty($GLOBALS['kewl_entry_point_run'])) die('No direct access');
 $rights=$this->getObject('grassguiderights','grassguide');
-if($grassView==='contributors') {
+if($grassView==='publication') {
+    $policy=$grassInput??$rights->policy();
+    echo '<p role="note">'.$t('policy_warning').'</p>';
+    echo '<section class="chisimba-form-card chisimba-form-card--wide chisimba-flow"><h3>'.$t('publication_policy').'</h3>'.$start('savepolicy','',$policy['revision']).$r->select('mode',$policy,['noncommercial','commercial'],false).'<label><input type="checkbox" name="app_updates" value="1"'.(!empty($policy['app_updates'])?' checked':'').'> '.$t('app_updates').'</label><p>'.$t('publication_notice').'</p>'.$r->button('save','save').'</form><div class="chisimba-form-actions">'.$r->link('app_export','download',['action'=>'appexport']).$r->link('commercial_preview','download',['action'=>'commercialpreview']).'</div></section>';
+    echo $r->link('rights','arrow-left',['action'=>'rights']);
+} elseif($grassView==='contributors') {
     include __DIR__.'/contributors_tpl.php';
 } elseif($grassView==='rightstask') {
     $item=$grassRightsItem;$d=$grassInput??$item['task'];
@@ -21,13 +26,13 @@ if($grassView==='contributors') {
     $allowed=array_filter($images,fn($i)=>grassguiderights::eligible($i,'commercial'));
     $first=array_unique(array_column(array_filter($nc,fn($i)=>$i['priority']==='priority_1'),'species_id'));
     echo '<h2>'.$t('rights').'</h2><p>'.$t('rights_intro').'</p><p>'.sprintf($t('rights_counts'),count($images),count($nc),count($allowed),count($first)).'</p>';
-    echo '<div class="chisimba-form-actions">'.$r->link('contributors','users',['action'=>'contributors']).'</div>';
+    echo '<div class="chisimba-form-actions">'.$r->link('contributors','users',['action'=>'contributors']).$r->link('publication_policy','settings',['action'=>'publication']).'</div>';
+    include __DIR__.'/imagecoverage_tpl.php';
     $progress=['todo'=>0,'planned'=>0,'resolved'=>0];
     foreach($images as $image)$progress[$image['task']['task_status']]++;
     echo '<section class="chisimba-form-card chisimba-form-card--wide chisimba-flow"><h3>'.$t('replacement_progress').'</h3><div class="chisimba-form-grid">';
     foreach($progress as $status=>$count)echo '<div><strong>'.$t($status).'</strong><p>'.$e($count).'</p></div>';
     echo '</div><p>'.$t('progress_notice').'</p></section>';
-    echo '<section class="chisimba-form-card chisimba-form-card--wide chisimba-flow"><h3>'.$t('publication_policy').'</h3>'.$start('savepolicy','',$policy['revision']).$r->select('mode',$policy,['noncommercial','commercial'],false).'<label><input type="checkbox" name="app_updates" value="1"'.(!empty($policy['app_updates'])?' checked':'').'> '.$t('app_updates').'</label><p>'.$t('publication_notice').'</p>'.$r->button('save','save').'</form><div class="chisimba-form-actions">'.$r->link('app_export','download',['action'=>'appexport']).$r->link('commercial_preview','download',['action'=>'commercialpreview']).'</div></section>';
     $query=$this->getParam('q','');$query=is_string($query)?mb_substr(trim($query),0,200):'';
     $filter=$this->getParam('rights_filter','nc');$filter=is_string($filter)&&in_array($filter,['nc','priority_1','planned','resolved','rights_unknown','commercial_ok','all','overdue'],true)?$filter:'nc';
     $matches=array_values(array_filter($items,fn($i)=>($query===''||mb_stripos($i['search'],$query)!==false)&&($filter==='all'||$filter===$i['classification']||($filter==='priority_1'&&$i['priority']==='priority_1')||(in_array($filter,['planned','resolved'],true)&&$i['task']['task_status']===$filter)||($filter==='overdue'&&$i['task']['due_date']!==''&&$i['task']['due_date']<gmdate('Y-m-d')&&$i['task']['task_status']!=='resolved'))));

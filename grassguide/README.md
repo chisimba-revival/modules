@@ -561,3 +561,30 @@ retain unread notices across refreshes/restarts, and acknowledge only on **Got i
 Read status is local to an installation. Withdrawing takes effect after connection.
 No messages are seeded or published by installation. Test coverage is in
 `tests/app_messages.php`, run through the existing isolated PDO runner.
+
+## Catalogue thumbnails and missing-photo fallback — 0.047
+
+The administrator catalogue shows a small representative image (or the first
+active photograph), with a No photo indicator when none is active. Both link to
+the cached exact iNaturalist taxon; unmatched or renamed species use a name search.
+The preview is administrative and includes active media regardless of app edition.
+
+A separate `commons` enrichment job waits for the iNaturalist job to complete.
+For species still without an active image, it checks exact Wikipedia species-page
+lead images and direct Commons species-category files, including verified taxonomy
+synonyms. It imports up to three raster images with explicit CC0, CC BY 3.0/4.0 or
+CC BY-SA 3.0/4.0 metadata, matching licence URLs and artist credits. It does not
+infer reuse rights from Wikipedia's text licence. Unclear licences, missing
+credits, broad redirects and external image hosts are skipped. These are sourced
+images, not expert-verified identifications; existing admin review applies.
+
+The normal 30-day cache, rate-limit retry and exclusion tombstones apply. A
+concurrent upload prevents fallback insertion. The worker must include `commons`
+in its provider cycle. No schema migration or phone-app update is needed.
+
+The Rights and publication page also has a species image-coverage report: active,
+Premium-compatible and NC counts, with no-image, NC-only and zero-Premium filters.
+Compatibility uses the same permission decisions as the Premium export, including
+current explicit grants. Species link to editing and iNaturalist. Publication
+policy is now a separate administrator page (`action=publication`); report filters
+never submit a policy change.
