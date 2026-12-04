@@ -99,4 +99,6 @@ require __DIR__.'/name_fallback.php';
 
 require __DIR__.'/app_messages.php';
 
+require __DIR__.'/commons.php';
+
 ob_end_flush();

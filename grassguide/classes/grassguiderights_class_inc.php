@@ -102,6 +102,20 @@ class grassguiderights extends ChisimbaObject
         foreach($items as &$item)$item['priority']=$item['kind']==='media'&&$item['classification']==='nc'?(empty($commercial[$item['species_id']])?'priority_1':'priority_2'):'priority_review';unset($item);
         return ['items'=>$items,'species'=>$species,'media'=>$media,'commercial_images'=>$commercial];
     }
+    /** Counts use the same permission decision as the premium catalogue. */
+    public function imageCoverage(array $inventory): array
+    {
+        $this->readGuard();$rows=[];
+        foreach($inventory['species'] as $species)if($species['state']!=='archived')$rows[$species['id']]=['species'=>$species,'total'=>0,'premium'=>0,'nc'=>0];
+        foreach($inventory['items'] as $item){
+            if($item['kind']!=='media'||$item['content']['kind']!=='image'||!isset($rows[$item['species_id']]))continue;
+            $row=&$rows[$item['species_id']];$row['total']++;
+            if($item['classification']==='nc')$row['nc']++;
+            if(self::eligible($item,'commercial'))$row['premium']++;
+            unset($row);
+        }
+        return $rows;
+    }
     /** Credited names are leads for permission enquiries, not verified owner identities. */
     public function ncContributors(): array
     {

@@ -10,6 +10,21 @@ class grassguideservice extends ChisimbaObject
     public function actor(): string { return (string)$this->getObject('user','security')->userId(); }
     public static function unpack(array $row): array { return array_merge(json_decode($row['payload'],true,32,JSON_THROW_ON_ERROR),array_diff_key($row,['payload'=>true])); }
     public function all(): array { $this->guard(); return array_map([self::class,'unpack'],$this->store()->all()); }
+    /** One media scan and one cached-mapping scan, independent of catalogue size. */
+    public function catalogueImages(array $species): array
+    {
+        $this->guard();$images=[];$matches=[];
+        foreach($this->store()->mediaAll() as $row){$m=self::unpack($row);if($m['kind']==='image'&&$m['state']==='active')$images[$row['species_id']][$row['id']]=$m;}
+        foreach($this->store()->inaturalistMatches() as $row)$matches[$row['species_id']]=json_decode($row['result_json'],true);
+        $result=[];
+        foreach($species as $s){
+            $photos=$images[$s['id']]??[];$cover=$photos[$s['representative_image']??'']??($photos?reset($photos):null);
+            $match=$matches[$s['id']]??[];$taxon=(string)($match['identifier']??'');
+            $url=!empty($match['matched'])&&($match['name']??'')===$s['scientific_name']&&preg_match('/^[1-9][0-9]*$/D',$taxon)?'https://www.inaturalist.org/taxa/'.$taxon:'https://www.inaturalist.org/taxa/search?q='.rawurlencode($s['scientific_name']);
+            $result[$s['id']]=['image'=>$cover,'url'=>$url];
+        }
+        return $result;
+    }
     public function one(string $id): ?array { $this->guard(); $r=$this->store()->one($id); return $r ? self::unpack($r) : null; }
     public function mediaFor(string $id): array { $this->guard(); return array_map([self::class,'unpack'],$this->store()->mediaFor($id)); }
     public function mediaOne(string $id): ?array { $this->guard(); $r=$this->store()->mediaOne($id); return $r ? self::unpack($r) : null; }

@@ -174,6 +174,8 @@ class grassguidestore extends dbTable
     public function all(): array { return $this->selectExactPrepared('SELECT * FROM tbl_grassguide_species ORDER BY scientific_name'); }
     public function one(string $id): ?array { return $this->selectExactPrepared('SELECT * FROM tbl_grassguide_species WHERE id=?', [$id])[0] ?? null; }
     public function mediaAll(): array { return $this->selectExactPrepared('SELECT * FROM tbl_grassguide_media ORDER BY species_id,created_at,id'); }
+    public function inaturalistMatches(): array
+    { return $this->selectExactPrepared('SELECT species_id,result_json FROM tbl_grassguide_jobs WHERE provider=? AND status=?',['inaturalist','done']); }
     public function mediaFor(string $id): array { return $this->selectExactPrepared('SELECT * FROM tbl_grassguide_media WHERE species_id=? ORDER BY created_at,id', [$id]); }
     public function mediaOne(string $id): ?array { return $this->selectExactPrepared('SELECT * FROM tbl_grassguide_media WHERE id=?', [$id])[0] ?? null; }
     public function history(string $id): array { return $this->selectExactPrepared('SELECT actor,action,created_at FROM tbl_grassguide_audit WHERE species_id=? ORDER BY created_at DESC,id DESC LIMIT 20', [$id]); }
@@ -292,11 +294,12 @@ class grassguidestore extends dbTable
                     // No reset of active/retry jobs: their provider cooldown must survive clicks.
                     $old=$this->selectExactPrepared('SELECT * FROM tbl_grassguide_jobs WHERE id=?',[$id])[0] ?? null;
                     $cached=$old?json_decode($old['result_json'],true):[];
-                    $newMatcher=in_array($provider,['kew','grassbase','wikipedia','inaturalist'],true)&&($cached['matching_version']??0)!==grassguideproviders::MATCHING_VERSION;
-                    $newNames=in_array($provider,['grassbase','wikipedia','inaturalist'],true)&&($cached['name_key']??'')!==grassguideproviders::nameKey(grassguideservice::unpack($row));
+                    $newMatcher=in_array($provider,['kew','grassbase','wikipedia','inaturalist','commons'],true)&&($cached['matching_version']??0)!==grassguideproviders::MATCHING_VERSION;
+                    $newNames=in_array($provider,['grassbase','wikipedia','inaturalist','commons'],true)&&($cached['name_key']??'')!==grassguideproviders::nameKey(grassguideservice::unpack($row));
+                    $lostPhoto=$provider==='commons'&&($cached['skipped']??'')==='existing_image'&&!array_filter($this->mediaFor($row['id']),fn($m)=>($p=json_decode($m['payload'],true))&&($p['kind']??'')==='image'&&($p['state']??'')==='active');
                     if(!$old) {
                         $count+=$this->executeExactPrepared('INSERT IGNORE INTO tbl_grassguide_jobs (id,species_id,provider,status,due_at,updated_at,attempts,result_json,last_error) VALUES (?,?,?,\'queued\',?,?,0,\'{}\',\'\')',[$id,$row['id'],$provider,$due,$now]);
-                    } elseif(in_array($old['status'],['done','unmatched'],true) && ($newMatcher || $newNames || ($cached['name']??'')!==$row['scientific_name'] || $old['updated_at']<$stale || ($provider==='inaturalist' && $old['status']==='done' && !isset(json_decode($old['result_json'],true)['photo_grades'])) || ($provider==='grassbase' && !array_key_exists('key_features',json_decode($old['result_json'],true)['fields']??[]) && $old['status']==='done'))) {
+                    } elseif(in_array($old['status'],['done','unmatched'],true) && ($lostPhoto || $newMatcher || $newNames || ($cached['name']??'')!==$row['scientific_name'] || $old['updated_at']<$stale || ($provider==='inaturalist' && $old['status']==='done' && !isset(json_decode($old['result_json'],true)['photo_grades'])) || ($provider==='grassbase' && !array_key_exists('key_features',json_decode($old['result_json'],true)['fields']??[]) && $old['status']==='done'))) {
                         $count+=$this->executeExactPrepared('UPDATE tbl_grassguide_jobs SET status=\'queued\',due_at=?,attempts=0,last_error=\'\' WHERE id=? AND status=? AND updated_at=?',[$due,$id,$old['status'],$old['updated_at']]);
                     }
                 }
@@ -321,7 +324,8 @@ class grassguidestore extends dbTable
     /** Caller owns the per-provider database lock. Every completed result is cached. */
     public function nextEnrichment(string $provider): ?array
     {
-        $row=$this->selectExactPrepared('SELECT * FROM tbl_grassguide_jobs WHERE provider=? AND status IN (\'queued\',\'retry\',\'running\') AND due_at<=? ORDER BY (status=\'running\') DESC,due_at,id LIMIT 1',[$provider,gmdate('Y-m-d H:i:s')])[0] ?? null;
+        $dependency=$provider==='commons'?" AND EXISTS (SELECT 1 FROM tbl_grassguide_jobs AS source_job WHERE source_job.species_id=tbl_grassguide_jobs.species_id AND source_job.provider='inaturalist' AND source_job.status IN ('done','unmatched'))":'';
+        $row=$this->selectExactPrepared('SELECT * FROM tbl_grassguide_jobs WHERE provider=? AND status IN (\'queued\',\'retry\',\'running\') AND due_at<=?'.$dependency.' ORDER BY (status=\'running\') DESC,due_at,id LIMIT 1',[$provider,gmdate('Y-m-d H:i:s')])[0] ?? null;
         if(!$row)return null;
         $this->executeExactPrepared('UPDATE tbl_grassguide_jobs SET status=\'running\',attempts=attempts+1,updated_at=? WHERE id=?',[gmdate('Y-m-d H:i:s'),$row['id']]);
         $row['attempts']=(int)$row['attempts']+1;return $row;
@@ -364,7 +368,9 @@ class grassguidestore extends dbTable
                 $validated=grassguideinput::species($data);
                 $data=array_merge($data,$validated);
                 if($data!==$before)$this->writeSpecies($row['id'],(int)$row['revision'],$data,'grassguide-worker');
-                foreach($result['media'] as $media) {
+                // A manual upload or another provider may have finished during the fetch.
+                $fallbackFilled=$provider==='commons'&&count(array_filter($this->mediaFor($row['id']),fn($m)=>($p=json_decode($m['payload'],true))&&($p['kind']??'')==='image'&&($p['state']??'')==='active'))>0;
+                foreach($fallbackFilled?[]:$result['media'] as $media) {
                     if(!empty($data['_block_nc_images'])&&grassguiderights::licence($media['licence']??'')==='nc')continue;
                     $id=md5($row['id'].':'.$media['external_id']);
                     // Match moved photos and exclusion tombstones even when provider IDs or URL sizes differ.

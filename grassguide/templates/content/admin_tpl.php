@@ -13,7 +13,7 @@ echo $this->getObject('contextualhelp','help')->show('grassguide','administratio
 if ($grassError!=='') echo '<p role="alert">'.$t($grassError).'</p>';
 if ($grassQueued) echo '<p role="status" data-grass-notice>'.$t('permission_queued').'</p>';
 if ($grassSaved) echo '<p role="status" data-grass-notice>'.$t('saved').'</p>';
-if(in_array($grassView,['rights','contributors','rightstask'],true)) { include __DIR__.'/rights_tpl.php';
+if(in_array($grassView,['publication','rights','contributors','rightstask'],true)) { include __DIR__.'/rights_tpl.php';
 } elseif ($grassView==='photoreport') { include __DIR__.'/photoreport_tpl.php';
 } elseif ($grassView==='messages') { include __DIR__.'/messages_tpl.php';
 } elseif ($grassView==='premium') { include __DIR__.'/premium_tpl.php';
@@ -26,8 +26,12 @@ if(in_array($grassView,['rights','contributors','rightstask'],true)) { include _
     echo '<p>'.sprintf($t('count'),count($rows),count($all)).'</p>';
     if (!$all) echo '<p>'.$t('empty').'</p>';
     echo '<div class="chisimba-story-grid">';
+    $thumbnails=$s->catalogueImages($rows);
     foreach ($rows as $row) {
-        echo '<article class="chisimba-form-card chisimba-form-card--wide chisimba-flow"><h2>'.$r->botanical($row['scientific_name']).'</h2><p>'.$e($row['common_name']).'</p><p>'.$t($row['state']).' · '.$e($row['ecological_status']).'</p><div class="chisimba-cluster">'.$r->link('edit','pencil',['action'=>'edit','id'=>$row['id']]).$r->link($row['state']==='archived'?'restore_species':'remove_species',$row['state']==='archived'?'rotate-ccw':'archive',['action'=>'membership','id'=>$row['id']]).'</div></article>';
+        $thumbnail=$thumbnails[$row['id']];$photo=$thumbnail['image'];
+        $label=sprintf($r->text('inat_species_link'),$row['scientific_name']);
+        $preview='<a href="'.$e($thumbnail['url']).'" target="_blank" rel="noopener noreferrer" aria-label="'.$e($label).'" title="'.$e($label).'">'.($photo?'<img src="'.$e($photo['image_url']).'" width="64" loading="lazy" alt="'.$e($row['scientific_name']).'" referrerpolicy="no-referrer">':$this->getObject('iconservice','ui')->render('image',['decorative'=>true]).'<span>'.$t('missing_photo').'</span>').'</a>';
+        echo '<article class="chisimba-form-card chisimba-form-card--wide chisimba-flow"><div class="chisimba-cluster">'.$preview.'<h2>'.$r->botanical($row['scientific_name']).'</h2></div><p>'.$e($row['common_name']).'</p><p>'.$t($row['state']).' · '.$e($row['ecological_status']).'</p><div class="chisimba-cluster">'.$r->link('edit','pencil',['action'=>'edit','id'=>$row['id']]).$r->link($row['state']==='archived'?'restore_species':'remove_species',$row['state']==='archived'?'rotate-ccw':'archive',['action'=>'membership','id'=>$row['id']]).'</div></article>';
     }
     echo '</div>';
 } elseif ($grassView==='setup') {
