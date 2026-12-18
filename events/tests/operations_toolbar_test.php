@@ -1,10 +1,25 @@
 <?php
 /** Standalone operations toolbar test with synthetic booking contacts. */
-class EventsToolbarFixture
+$GLOBALS['kewl_entry_point_run']=true;
+class ChisimbaObject {}
+require dirname(__DIR__).'/classes/eventservice_class_inc.php';
+class EventsToolbarFixture extends eventservice
 {
-    public function getObject($name,$module) { return $this; }
+    public $bookings=[], $queued=[], $manager=true;
+    public function one($table,$id,$lock=false) { return ['event_id'=>'event']; }
+    public function rows($table,$where,$lock=false) { return $this->bookings; }
+    public function canManage($event) { return $this->manager; }
+    public function transaction($operation) { return $operation(); }
+    public function emailSender() { return 'sender@example.org'; }
+    public function queueEmail($message) {
+        $key=$message['idempotencyKey'];
+        $existing=isset($this->queued[$key]);
+        $this->queued[$key]=$message;
+        return ['ok'=>true,'code'=>$existing?'already_queued':'queued'];
+    }
+    public function getObject($name,$module=null) { return $this; }
     public function text($key) { return $key; }
-    public function url($action,$params) { return $action; }
+    public function url($action,array $params=[]) { return $action; }
     public function render($icon,$options) { return "<span>$icon</span>"; }
     public function show(...$args) { return '<button>Help</button>'; }
     public function page($eventBookings)
@@ -27,7 +42,22 @@ foreach(['one+walk@example.org','ONE+walk@example.org','two@example.org','bad@ex
 }
 $rows[]=$row+['state'=>'cancelled','email'=>'cancelled@example.org'];
 $html=$view->page($rows);
-if(!str_contains($html,'href="mailto:?bcc=ONE%2Bwalk%40example.org,two%40example.org&amp;subject=Grass%20%26%20walk%20%20Bcc%3A%20test"')
+if(!str_contains($html,'href="emailall"')||str_contains($html,'mailto:')
     ||!str_contains($html,'email_all (2)')||!str_contains($html,'name="csrf_token"')
-    ||str_contains($view->page([]),'mailto:')) throw new RuntimeException('Unexpected toolbar');
-echo "Operations toolbar passed\n";
+    ||str_contains($view->page([]),'href="emailall"')) throw new RuntimeException('Unexpected toolbar');
+$view->init();
+$view->bookings=$rows;
+$hash=hash('sha256',serialize(['123',$view->emailSender(),$view->bookingContacts($rows)]));
+$draft=['subject'=>'Walk','message'=>'See you Sunday','confirm'=>'yes'];
+foreach([['confirm'=>''],['subject'=>"Walk\r\nBcc: test"],['message'=>' '],['stale'=>true],['denied'=>true]] as $bad) {
+    $view->manager=empty($bad['denied']);
+    try {
+        $view->queueBookingMessage('123',$bad+$draft,isset($bad['stale'])?'old':$hash);
+        throw new RuntimeException('Accepted unsafe request');
+    } catch(DomainException $expected) {}
+}
+$view->manager=true;
+if($view->queued||$view->queueBookingMessage('123',$draft,$hash)!==2
+    ||$view->queueBookingMessage('123',$draft,$hash)!==0
+    ||array_column($view->queued,'to')!==['ONE+walk@example.org','two@example.org']) throw new RuntimeException('Queue mismatch');
+echo "Operations toolbar and private queue passed\n";

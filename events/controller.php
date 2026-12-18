@@ -12,7 +12,7 @@ class events extends controller
         $this->csrf=$this->getObject('nativeauthwebcomposition','security')->build()['csrf'];
     }
     public function requiresLogin($action)
-    { return in_array((string)$action,['preview','checkins','manage','edit','savehost','saveevent','schedule','saveschedule','operations','checkin','scan','attendance','moderate','maintain'],true); }
+    { return in_array((string)$action,['preview','checkins','manage','edit','savehost','saveevent','schedule','saveschedule','operations','emailall','checkin','scan','attendance','moderate','maintain'],true); }
     private function param($name) { $v=$this->getParam($name,''); return is_string($v)?$v:''; }
     private function post()
     { if(($_SERVER['REQUEST_METHOD']??'GET')!=='POST'||!$this->csrf->consume('events',$this->param('csrf_token'))) throw new DomainException('session_expired'); }
@@ -122,6 +122,7 @@ class events extends controller
                 if(($_SERVER['REQUEST_METHOD']??'GET')==='POST') { $this->post(); $this->service->confirmWaitlist($this->param('token')); $this->setVar('eventNotice','waitlist_confirmed'); return 'message_tpl.php'; }
                 $this->setVar('eventToken',$this->param('token')); return 'waitlist_confirm_tpl.php';
             case 'maintain':
+            case 'emailall':
             case 'operations':
             case 'attendance':
             case 'scan':
@@ -129,7 +130,7 @@ class events extends controller
                 $o=$this->service->occurrence($this->param('id')); $e=$o?$this->service->event($o['event_id']):null;
                 $manager=$e&&$this->policy->canManage($e);
                 if(!$e||!$this->policy->canCheckIn($e,$o)) throw new DomainException('forbidden');
-                if(in_array($action,['operations','maintain'],true)&&!$manager) throw new DomainException('forbidden');
+                if(in_array($action,['operations','emailall','maintain'],true)&&!$manager) throw new DomainException('forbidden');
                 if($action==='maintain') { $this->post(); $this->service->maintain($o['id']); $this->setVar('eventNotice','queued'); }
                 if($action==='checkin') { $this->post(); $this->service->checkIn($o['id'],$this->param('code')); $this->setVar('eventNotice','checked_in'); }
                 if($action==='attendance') return $this->attendance($o);
@@ -137,6 +138,33 @@ class events extends controller
                 if(in_array($action,['scan','checkin'],true)) {
                     $this->setVar('eventTickets',$this->store->rows('tickets',['occurrence_id'=>$o['id']]));
                     $this->appendArrayVar('headerParams','<script defer src="'.htmlspecialchars($this->getResourceUri('scanner.js'),ENT_QUOTES,'UTF-8').'"></script>'); return 'scan_tpl.php';
+                }
+                if($action==='emailall') {
+                    $draft=['subject'=>str_replace(["\r","\n"],' ',$e['title'])];
+                    if(($_SERVER['REQUEST_METHOD']??'GET')==='POST') {
+                        $draft=$this->input();
+                        try {
+                            $this->post();
+                            $count=$this->service->queueBookingMessage($o['id'],$draft,$this->param('audience'));
+                            $this->setVar('eventNotice',$count?'email_queued':'email_duplicate');
+                            $this->setVar('eventQueuedCount',$count);
+                            return $this->route('operations');
+                        } catch(DomainException $error) {
+                            $reason=$error->getMessage();
+                            if($reason==='forbidden') throw $error;
+                            $this->setVar('eventError',str_starts_with($reason,'field:')?'email_invalid':$reason);
+                        } catch(Throwable $error) {
+                            error_log('Events email failed: '.get_class($error));
+                            $this->setVar('eventError','email_failed');
+                        }
+                    }
+                    $contacts=$this->service->bookingContacts($this->store->rows('bookings',['occurrence_id'=>$o['id']]));
+                    $sender=$this->service->emailSender();
+                    $this->setVar('eventAudience',hash('sha256',serialize([$o['id'],$sender,$contacts])));
+                    $this->setVar('eventContactCount',count($contacts));
+                    $this->setVar('eventSender',$sender);
+                    $this->setVar('eventDraft',$draft);
+                    return 'email_tpl.php';
                 }
                 $this->setVar('eventBookings',$this->store->rows('bookings',['occurrence_id'=>$o['id']]));
                 $this->setVar('eventTickets',$this->store->rows('tickets',['occurrence_id'=>$o['id']]));

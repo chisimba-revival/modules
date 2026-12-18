@@ -439,6 +439,53 @@ class eventservice extends ChisimbaObject
     { return rtrim($this->getObject('altconfig','config')->getSiteRoot(),'/').'/index.php?'.http_build_query(['module'=>'events','action'=>$action]+$params); }
     private function mail($email,$kind,$text,$key)
     { return $this->getObject('communicationservice','communications')->queueEmail(['to'=>$email,'subject'=>$this->text('mail_'.$kind),'text'=>$text,'idempotencyKey'=>'events:'.$key,'metadata'=>['purpose'=>'event_'.$kind]]); }
+    public function bookingContacts(array $bookings)
+    {
+        $contacts=[];
+        foreach($bookings as $b) {
+            if($b['state']!=='confirmed') continue;
+            $address=trim($b['email']);
+            if(filter_var($address,FILTER_VALIDATE_EMAIL)) $contacts[strtolower($address)]=$address;
+        }
+        ksort($contacts);
+        return array_values($contacts);
+    }
+
+    public function emailSender()
+    {
+        $config=$this->getObject('dbsysconfig','sysconfig');
+        $from=trim((string)$config->getValue('COMMUNICATION_FROM_EMAIL','communications'));
+        return filter_var($from,FILTER_VALIDATE_EMAIL)
+            && $config->getValue('COMMUNICATION_TRANSPORT','communications')==='sendgrid'
+            && trim((string)$config->getValue('COMMUNICATION_SENDGRID_API_KEY','communications'))!=='' ? $from : '';
+    }
+
+    public function queueBookingMessage($id,array $draft,$audience)
+    {
+        $subject=$this->field($draft,'subject',200,true);
+        $message=$this->field($draft,'message',10000,true);
+        if(strpbrk($subject,"\r\n")!==false) throw new DomainException('invalid');
+        if(($draft['confirm']??'')!=='yes') throw new DomainException('confirm_email');
+        $sender=$this->emailSender();
+        if(!$sender) throw new DomainException('email_unavailable');
+        return $this->store->transaction(function()use($id,$subject,$message,$audience,$sender){
+            $o=$this->store->one('occurrences',$id,true);
+            if(!$o||!$this->policy->canManage($this->event($o['event_id']))) throw new DomainException('forbidden');
+            $contacts=$this->bookingContacts($this->store->rows('bookings',['occurrence_id'=>$id],true));
+            if(!$contacts||$audience!==hash('sha256',serialize([$id,$sender,$contacts]))) throw new DomainException('contacts_changed');
+            $mail=$this->getObject('communicationservice','communications');
+            $count=0;
+            foreach($contacts as $to) {
+                $key='events:organiser:'.hash('sha256',serialize([$id,strtolower($to),$subject,$message]));
+                $result=$mail->queueEmail(['to'=>$to,'subject'=>$subject,'text'=>$message,
+                    'idempotencyKey'=>$key,'metadata'=>['purpose'=>'event_organiser']]);
+                if(empty($result['ok'])) throw new RuntimeException('Event message queue failed');
+                if($result['code']==='queued') $count++;
+            }
+            return $count;
+        });
+    }
+
     public function notifyBooking(array $b,$kind)
     {
         $o=$this->occurrence($b['occurrence_id']); $e=$this->event($o['event_id']);

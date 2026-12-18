@@ -1,29 +1,19 @@
 <?php require __DIR__.'/common.php'; $o=$eventOccurrence;
-$icons=$this->getObject('iconservice','ui');
-$actionIcon=static fn($name)=>$icons->render($name,['decorative'=>true]);
-$recipients=[];
-foreach($eventBookings as $booking) {
-    if($booking['state']!=='confirmed') continue;
-    $address=trim($booking['email']);
-    if(filter_var($address,FILTER_VALIDATE_EMAIL)&&!strpbrk($address,",;\r\n")) {
-        $recipients[strtolower($address)]=rawurlencode($address);
-    }
-}
-$subject=str_replace(["\r","\n"],' ',$eventRecord['title']);
-$draft='mailto:?bcc='.implode(',',$recipients).'&subject='.rawurlencode($subject);
+$recipients=$eventService->bookingContacts($eventBookings);
 ?>
+<?php if(!empty($eventQueuedCount)): ?><p><?=$t('queued_count')?> <?=$esc($eventQueuedCount)?></p><?php endif; ?>
 <h1><?=$esc($eventRecord['title'])?> — <?=$t('operations')?></h1>
 <div class="chisimba-form-actions chisimba-form-actions--equal">
-    <a class="button" href="<?=$url('scan',['id'=>$o['id']])?>"><?=$actionIcon('qr-code')?> <?=$t('check_in')?></a>
+    <a class="button" href="<?=$url('scan',['id'=>$o['id']])?>"><?=$icon('qr-code')?> <?=$t('check_in')?></a>
     <?php if($recipients): ?>
-    <a class="button" href="<?=$esc($draft)?>" title="<?=$t('email_all_hint')?>"><?=$actionIcon('mail')?> <?=$t('email_all')?> (<?=count($recipients)?>)</a>
+    <a class="button" href="<?=$url('emailall',['id'=>$o['id']])?>" title="<?=$t('email_all_hint')?>"><?=$icon('mail')?> <?=$t('email_all')?> (<?=count($recipients)?>)</a>
     <?php else: ?>
-    <button type="button" class="button" disabled><?=$actionIcon('mail')?> <?=$t('email_all')?> (0)</button>
+    <button type="button" class="button" disabled><?=$icon('mail')?> <?=$t('email_all')?> (0)</button>
     <?php endif; ?>
-    <a class="button chisimba-button-secondary" href="<?=$url('attendance',['id'=>$o['id']])?>"><?=$actionIcon('download')?> <?=$t('download_list')?></a>
+    <a class="button chisimba-button-secondary" href="<?=$url('attendance',['id'=>$o['id']])?>"><?=$icon('download')?> <?=$t('download_list')?></a>
     <form method="post" action="<?=$url('maintain',['id'=>$o['id']])?>">
         <?php $csrf(); ?>
-        <button type="submit" class="button chisimba-button-secondary" title="<?=$t('maintain')?>"><?=$actionIcon('refresh-cw')?> <?=$t('process_updates')?></button>
+        <button type="submit" class="button chisimba-button-secondary" title="<?=$t('maintain')?>"><?=$icon('refresh-cw')?> <?=$t('process_updates')?></button>
     </form>
     <?=$this->getObject('contextualhelp','help')->show('events','arrival',true)?>
 </div>
