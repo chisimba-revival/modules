@@ -439,13 +439,33 @@ class eventservice extends ChisimbaObject
     { return rtrim($this->getObject('altconfig','config')->getSiteRoot(),'/').'/index.php?'.http_build_query(['module'=>'events','action'=>$action]+$params); }
     private function mail($email,$kind,$text,$key)
     { return $this->getObject('communicationservice','communications')->queueEmail(['to'=>$email,'subject'=>$this->text('mail_'.$kind),'text'=>$text,'idempotencyKey'=>'events:'.$key,'metadata'=>['purpose'=>'event_'.$kind]]); }
+    // Match Audience greetings without requiring a newsletter subscription.
+    private function greetingName($name)
+    {
+        $name=trim(preg_replace('/[\p{Z}\s\p{Cc}]+/u',' ',(string)$name)??'');
+        $first=explode(' ',$name)[0];
+        return !str_contains($name,'@')&&preg_match('/\p{L}/u',$first)?$first:'';
+    }
+
+    private function personaliseMessage($subject,$message,$first)
+    {
+        $values=str_replace('{FIRSTNAME}',$first!==''?$first:$this->text('greeting_fallback'),[$subject,$message]);
+        if(strlen($values[0])>998||strpbrk($values[0],"\r\n")!==false) throw new DomainException('email_invalid');
+        return $values;
+    }
+
     public function bookingContacts(array $bookings)
     {
         $contacts=[];
         foreach($bookings as $b) {
             if($b['state']!=='confirmed') continue;
             $address=trim($b['email']);
-            if(filter_var($address,FILTER_VALIDATE_EMAIL)) $contacts[strtolower($address)]=$address;
+            if(!filter_var($address,FILTER_VALIDATE_EMAIL)) continue;
+            $key=strtolower($address);
+            $first=$this->greetingName($b['name']??'');
+            // A shared mailbox must not be addressed to the wrong person.
+            if(isset($contacts[$key])&&$contacts[$key]['first']!==$first) $first='';
+            $contacts[$key]=['email'=>$address,'first'=>$first];
         }
         ksort($contacts);
         return array_values($contacts);
@@ -460,16 +480,22 @@ class eventservice extends ChisimbaObject
             && trim((string)$config->getValue('COMMUNICATION_SENDGRID_API_KEY','communications'))!=='' ? $from : '';
     }
 
-    public function testRecipient()
+    private function testContact()
     {
         $user=$this->getObject('user','security');
         // Native sign-in can supply the account ID without caching its email.
-        if(!$user->isLoggedIn()) return '';
+        if(!$user->isLoggedIn()) return null;
         $id=$user->userId();
-        if(!$id) return '';
+        if(!$id) return null;
         $profile=$user->getUserDetails($id);
         $email=trim((string)($profile['emailaddress']??''));
-        return filter_var($email,FILTER_VALIDATE_EMAIL)?$email:'';
+        return filter_var($email,FILTER_VALIDATE_EMAIL)
+            ?['email'=>$email,'first'=>$this->greetingName($profile['firstname']??'')]:null;
+    }
+
+    public function testRecipient()
+    {
+        return $this->testContact()['email']??'';
     }
 
     public function queueTestMessage($id,array $draft)
@@ -477,10 +503,12 @@ class eventservice extends ChisimbaObject
         $o=$this->occurrence($id);
         $event=$o?$this->event($o['event_id']):null;
         if(!$event||!$this->policy->canManage($event)) throw new DomainException('forbidden');
-        $to=$this->testRecipient();
-        if(!$to) throw new DomainException('test_no_address');
+        $contact=$this->testContact();
+        if(!$contact) throw new DomainException('test_no_address');
         if(!$this->emailSender()) throw new DomainException('email_unavailable');
         [$subject,$message]=$this->messageFields($draft);
+        [$subject,$message]=$this->personaliseMessage($subject,$message,$contact['first']);
+        $to=$contact['email'];
         // A test is independent of the attendee queue, even for a registered organiser.
         $result=$this->getObject('communicationservice','communications')->queueEmail([
             'to'=>$to,'subject'=>$subject,'text'=>$message,
@@ -511,9 +539,11 @@ class eventservice extends ChisimbaObject
             if(!$contacts||$audience!==hash('sha256',serialize([$id,$sender,$contacts]))) throw new DomainException('contacts_changed');
             $mail=$this->getObject('communicationservice','communications');
             $count=0;
-            foreach($contacts as $to) {
-                $key='events:organiser:'.hash('sha256',serialize([$id,strtolower($to),$subject,$message]));
-                $result=$mail->queueEmail(['to'=>$to,'subject'=>$subject,'text'=>$message,
+            foreach($contacts as $contact) {
+                $to=$contact['email'];
+                [$title,$body]=$this->personaliseMessage($subject,$message,$contact['first']);
+                $key='events:organiser:'.hash('sha256',serialize([$id,strtolower($to),$title,$body]));
+                $result=$mail->queueEmail(['to'=>$to,'subject'=>$title,'text'=>$body,
                     'idempotencyKey'=>$key,'metadata'=>['purpose'=>'event_organiser']]);
                 if(empty($result['ok'])) throw new RuntimeException('Event message queue failed');
                 if($result['code']==='queued') $count++;

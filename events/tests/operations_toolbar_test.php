@@ -15,7 +15,7 @@ class EventsToolbarFixture extends eventservice
     public function userId() { return 'organiser'; }
     public function email() { return ''; }
     public function getUserDetails($id) {
-        return $id==='organiser'?['emailaddress'=>$this->profileEmail]:false;
+        return $id==='organiser'?['emailaddress'=>$this->profileEmail,'firstname'=>'Derek']:false;
     }
     public function emailSender() { return 'sender@example.org'; }
     public function queueEmail($message) {
@@ -25,7 +25,7 @@ class EventsToolbarFixture extends eventservice
         return ['ok'=>true,'code'=>$existing?'already_queued':'queued'];
     }
     public function getObject($name,$module=null) { return $this; }
-    public function text($key) { return $key; }
+    public function text($key) { return $key==='greeting_fallback'?'there':$key; }
     public function url($action,array $params=[]) { return $action; }
     public function render($icon,$options) { return "<span>$icon</span>"; }
     public function show(...$args) { return '<button>Help</button>'; }
@@ -72,6 +72,24 @@ $view->queueTestMessage('123',$test);
 $view->queueTestMessage('123',$test);
 $copy=end($view->queued);
 if(count($view->queued)!==3||$copy['to']!=='me@example.org'||$copy['subject']!=='Walk'||$copy['text']!==$test['message']) throw new RuntimeException('Test delivery mismatch');
+$personal=['subject'=>'Thank you, {FIRSTNAME}','message'=>'Hello {FIRSTNAME}, thank you {FIRSTNAME}!'];
+$view->queueTestMessage('123',$personal+['csrf_token'=>'preview']);
+$copy=end($view->queued);
+if($copy['subject']!=='Thank you, Derek'||$copy['text']!=='Hello Derek, thank you Derek!') throw new RuntimeException('Profile greeting failed');
+$rows[0]['name']='Sam Jones';
+$rows[1]['name']='Lou Miller';
+$rows[2]['name']=" Élodie-Marie\u{00a0}Smith";
+$view->bookings=$rows;
+$contacts=$view->bookingContacts($rows);
+$hash=hash('sha256',serialize(['123',$view->emailSender(),$contacts]));
+if($view->queueBookingMessage('123',$personal+$draft,$hash)!==2
+    ||$view->queueBookingMessage('123',$personal+$draft,$hash)!==0
+    ||array_column(array_slice($view->queued,-2),'text')!==['Hello there, thank you there!','Hello Élodie-Marie, thank you Élodie-Marie!']
+    ||end($view->queued)['subject']!=='Thank you, Élodie-Marie') throw new RuntimeException('Personalisation failed');
+foreach(['','person@example.org','123'] as $badName) {
+    $rows[2]['name']=$badName;
+    if($view->bookingContacts([$rows[2]])[0]['first']!=='') throw new RuntimeException('Unsafe greeting');
+}
 $view->signedIn=false;
 if($view->testRecipient()!=='') throw new RuntimeException('Anonymous test recipient');
 $view->signedIn=true;
