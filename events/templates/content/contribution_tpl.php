@@ -1,0 +1,3 @@
+<?php if(!empty($contributionFree)&&!empty($contributionDetails['contribution_url'])): ?>
+<section class="chisimba-form-card chisimba-form-card--wide chisimba-form-card--compact"><h2><?=$t('contribution_heading')?></h2><?php if(!empty($contributionDetails['contribution_text'])): ?><p><?=nl2br($esc($contributionDetails['contribution_text']))?></p><?php endif; ?><p><?=$t('contribution_optional')?></p><div class="chisimba-form-actions chisimba-form-actions--equal"><a class="button chisimba-button-secondary" target="_blank" rel="noopener noreferrer" href="<?=$esc($contributionDetails['contribution_url'])?>"><?=$this->getObject('iconservice','ui')->render('external-link',['decorative'=>true])?> <?=$t('contribute')?></a></div></section>
+<?php endif; ?>

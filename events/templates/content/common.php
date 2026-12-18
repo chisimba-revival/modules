@@ -3,6 +3,7 @@
 $esc=static fn($v)=>htmlspecialchars((string)$v,ENT_QUOTES,'UTF-8');
 $t=fn($key)=>$esc($eventService->text($key));
 $url=fn($action,$params=[])=>$esc($eventService->url($action,$params));
+$icon=fn($name)=>$this->getObject('iconservice','ui')->render($name,['decorative'=>true]);
 $fieldPrefix='';
 $eventFieldError=$eventFieldError??[];
 $field=static function($key,$value='',$type='text',$required=false,$rows=3,$hint='')use($esc,$t,&$fieldPrefix,$eventFieldError) {

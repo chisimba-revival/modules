@@ -14,3 +14,5 @@
 <form class="chisimba-form-card" method="post" action="<?=$url('review')?>"><h2><?=$t('leave_review')?></h2><?php $csrf(); $hidden('token',$eventToken); ?>
 <label><?=$t('rating')?> <select name="rating" required><?php foreach([5,4,3,2,1] as $n): ?><option value="<?=$n?>"><?=$n?> / 5</option><?php endforeach; ?></select></label>
 <?php $field('comment','','textarea',true); $field('display_name'); ?><label><input type="checkbox" name="publish_consent" value="1"> <?=$t('publish_consent')?></label><div class="chisimba-form-actions"><button type="submit" class="button"><?=$t('save_review')?></button></div></form><?php endif; ?>
+
+<?php $contributionDetails=$eventService->details($e); $contributionFree=!empty($data['free_booking']); require __DIR__.'/contribution_tpl.php'; ?>
