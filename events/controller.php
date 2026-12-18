@@ -12,7 +12,7 @@ class events extends controller
         $this->csrf=$this->getObject('nativeauthwebcomposition','security')->build()['csrf'];
     }
     public function requiresLogin($action)
-    { return in_array((string)$action,['checkins','manage','edit','savehost','saveevent','schedule','saveschedule','operations','checkin','scan','attendance','moderate','maintain'],true); }
+    { return in_array((string)$action,['preview','checkins','manage','edit','savehost','saveevent','schedule','saveschedule','operations','emailall','checkin','scan','attendance','moderate','maintain'],true); }
     private function param($name) { $v=$this->getParam($name,''); return is_string($v)?$v:''; }
     private function post()
     { if(($_SERVER['REQUEST_METHOD']??'GET')!=='POST'||!$this->csrf->consume('events',$this->param('csrf_token'))) throw new DomainException('session_expired'); }
@@ -49,7 +49,7 @@ class events extends controller
             error_log('Events request failed: '.get_class($e).' at '.basename($e->getFile()).':'.$e->getLine());
             http_response_code(503); $this->setVar('eventError','temporarily_unavailable'); $this->setVar('eventDraft',$this->input()); $template='error_tpl.php';
         }
-        if(in_array($template,['editor_tpl.php','schedule_tpl.php'],true)) $this->appendArrayVar('headerParams','<script defer src="'.htmlspecialchars($this->getResourceUri('editor.js'),ENT_QUOTES,'UTF-8').'"></script>');
+        if(in_array($template,['editor_tpl.php','schedule_tpl.php'],true)) $this->appendArrayVar('headerParams','<script defer src="'.htmlspecialchars($this->getResourceUri('editor.js').'?v=1.015',ENT_QUOTES,'UTF-8').'"></script>');
         $this->setVar('eventCsrf',$this->csrf->issue('events'));
         return $template;
     }
@@ -64,7 +64,11 @@ class events extends controller
                 unset($draft['host_create_id'],$draft['host_name'],$draft['host_biography'],$draft['host_image_url']);
                 $this->setVar('eventRecord',$draft); $this->setVar('eventNotice','host_saved'); return 'editor_tpl.php';
             case 'saveevent':
-                $this->post(); $e=$this->service->saveEvent($this->input()); if($this->param('next_step')==='date') { header('Location: '.$this->service->url('schedule',['event_id'=>$e['id']]),true,303); exit; } $this->setVar('eventRecord',$e); $this->setVar('eventNotice','saved'); return 'editor_tpl.php';
+                $this->post(); $e=$this->service->saveEvent($this->input()); if($this->param('next_step')==='preview') { header('Location: '.$this->service->url('preview',['id'=>$e['id']]),true,303); exit; } if($this->param('next_step')==='date') {
+                    $dates=$this->store->rows('occurrences',['event_id'=>$e['id']]);
+                    $destination=count($dates)===1?$this->service->url('schedule',['id'=>$dates[0]['id']]):(count($dates)>1?$this->service->url('edit',['id'=>$e['id']]).'#saved-event-dates':$this->service->url('schedule',['event_id'=>$e['id']]));
+                    header('Location: '.$destination,true,303); exit;
+                } $this->setVar('eventRecord',$e); $this->setVar('eventNotice','saved'); return 'editor_tpl.php';
             case 'edit':
                 $e=$this->param('id')!==''?$this->service->event($this->param('id')):null;
                 if($e?!$this->policy->canManage($e):!$this->policy->canCreate()) throw new DomainException('forbidden');
@@ -82,7 +86,7 @@ class events extends controller
                 $e=$this->service->event($o['event_id']??$this->param('event_id'));
                 if(!$e||!$this->policy->canManage($e)) throw new DomainException('forbidden');
                 if($o&&$this->param('copy')!=='') { unset($o['id']); $o['revision']=0; $o['status']='open'; }
-                $this->setVar('eventOccurrence',$o??['event_id'=>$e['id']]); return 'schedule_tpl.php';
+                $this->setVar('eventOccurrence',$o??(['event_id'=>$e['id']]+$this->service->newDateDefaults($e))); return 'schedule_tpl.php';
             case 'book':
                 $this->post(); $this->rateLimit('book',10);
                 $key=$this->param('request_key'); if(empty($_SESSION['events_forms'][$key])) throw new DomainException('session_expired');
@@ -118,6 +122,7 @@ class events extends controller
                 if(($_SERVER['REQUEST_METHOD']??'GET')==='POST') { $this->post(); $this->service->confirmWaitlist($this->param('token')); $this->setVar('eventNotice','waitlist_confirmed'); return 'message_tpl.php'; }
                 $this->setVar('eventToken',$this->param('token')); return 'waitlist_confirm_tpl.php';
             case 'maintain':
+            case 'emailall':
             case 'operations':
             case 'attendance':
             case 'scan':
@@ -125,7 +130,7 @@ class events extends controller
                 $o=$this->service->occurrence($this->param('id')); $e=$o?$this->service->event($o['event_id']):null;
                 $manager=$e&&$this->policy->canManage($e);
                 if(!$e||!$this->policy->canCheckIn($e,$o)) throw new DomainException('forbidden');
-                if(in_array($action,['operations','maintain'],true)&&!$manager) throw new DomainException('forbidden');
+                if(in_array($action,['operations','emailall','maintain'],true)&&!$manager) throw new DomainException('forbidden');
                 if($action==='maintain') { $this->post(); $this->service->maintain($o['id']); $this->setVar('eventNotice','queued'); }
                 if($action==='checkin') { $this->post(); $this->service->checkIn($o['id'],$this->param('code')); $this->setVar('eventNotice','checked_in'); }
                 if($action==='attendance') return $this->attendance($o);
@@ -134,11 +139,51 @@ class events extends controller
                     $this->setVar('eventTickets',$this->store->rows('tickets',['occurrence_id'=>$o['id']]));
                     $this->appendArrayVar('headerParams','<script defer src="'.htmlspecialchars($this->getResourceUri('scanner.js'),ENT_QUOTES,'UTF-8').'"></script>'); return 'scan_tpl.php';
                 }
+                if($action==='emailall') {
+                    $draft=['subject'=>str_replace(["\r","\n"],' ',$e['title'])];
+                    if(($_SERVER['REQUEST_METHOD']??'GET')==='POST') {
+                        $draft=$this->input();
+                        try {
+                            $this->post();
+                            if(($draft['delivery']??'')==='test') {
+                                $this->service->queueTestMessage($o['id'],$draft);
+                                $this->setVar('eventNotice','test_queued');
+                            } elseif(($draft['delivery']??'')==='all') {
+                                $count=$this->service->queueBookingMessage($o['id'],$draft,$this->param('audience'));
+                                $this->setVar('eventNotice',$count?'email_queued':'email_duplicate');
+                                $this->setVar('eventQueuedCount',$count);
+                                return $this->route('operations');
+                            } else {
+                                throw new DomainException('invalid');
+                            }
+                        } catch(DomainException $error) {
+                            $reason=$error->getMessage();
+                            if($reason==='forbidden') throw $error;
+                            $this->setVar('eventError',str_starts_with($reason,'field:')?'email_invalid':$reason);
+                        } catch(Throwable $error) {
+                            error_log('Events email failed: '.get_class($error));
+                            $this->setVar('eventError','email_failed');
+                        }
+                    }
+                    $contacts=$this->service->bookingContacts($this->store->rows('bookings',['occurrence_id'=>$o['id']]));
+                    $sender=$this->service->emailSender();
+                    $this->setVar('eventAudience',hash('sha256',serialize([$o['id'],$sender,$contacts])));
+                    $this->setVar('eventContactCount',count($contacts));
+                    $this->setVar('eventSender',$sender);
+                    $this->setVar('eventTestRecipient',$this->service->testRecipient());
+                    $this->setVar('eventDraft',$draft);
+                    return 'email_tpl.php';
+                }
                 $this->setVar('eventBookings',$this->store->rows('bookings',['occurrence_id'=>$o['id']]));
                 $this->setVar('eventTickets',$this->store->rows('tickets',['occurrence_id'=>$o['id']]));
                 $this->setVar('eventReviews',$this->store->rows('reviews',['event_id'=>$e['id']])); return 'operations_tpl.php';
             case 'moderate':
                 $this->post(); $this->service->moderate($this->param('id'),$this->param('status'),$this->param('reason'),$this->param('reply')); $this->setVar('eventNotice','saved'); return 'message_tpl.php';
+            case 'preview':
+                $e=$this->service->previewEvent($this->param('id'));
+                $this->setVar('eventPreview',true); $this->setVar('eventPreviewId',$e['id']);
+                $this->setVar('eventPublic',$e); $this->setVar('eventPublicRecords',[$e]);
+                return $this->param('display')==='catalogue'?'catalogue_tpl.php':'view_tpl.php';
             case 'view':
                 $e=$this->service->publicEvent($this->param('id')); if(!$e) throw new DomainException('not_found');
                 $key=bin2hex(random_bytes(32)); $_SESSION['events_forms'][$key]=time();

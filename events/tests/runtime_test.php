@@ -12,7 +12,7 @@ class EventFixtureUser { public $admin=true; public $logged=true; public functio
 /** In-memory outbox prevents external deliveries. @author Derek Keats <derek@dkeats.com> */
 class EventFixtureMail { public $messages=[]; public function queueEmail($m){$this->messages[$m['idempotencyKey']]=$m;return ['ok'=>true];} }
 /** Provider ledger fixture: no credentials or network. @author Derek Keats <derek@dkeats.com> */
-class EventFixturePayments { public $rows=[]; public function providerAvailable($p){return $p==='yoco';} public function intent($id){return $this->rows[$id]??null;} }
+class EventFixturePayments { public $rows=[]; public $available=true; public function providerAvailable($p){return $this->available&&$p==='yoco';} public function intent($id){return $this->rows[$id]??null;} }
 /** Permission fixture uses the real capability signing implementation. @author Derek Keats <derek@dkeats.com> */
 class EventFixturePolicy extends eventpolicy {
     public $user;
@@ -103,6 +103,88 @@ try {
     $offered=$s->prepareBooking($waitDate['id'],$input,bin2hex(random_bytes(32)),$offerToken);
     $assert($offered['state']==='held'&&$store->one('waitlist',$wait['id'])['state']==='booked','Offer exchanges one reserved place atomically');
     $assert($store->occupancy($waitDate['id'],$s->now())===1,'Offer does not double-count inventory');
+    // Free registration uses the same locked inventory without consulting a provider.
+    $payments->available=false;
+    $freeInput=['event_id'=>$event['id'],'starts_at'=>gmdate('Y-m-d\TH:i',$s->now()+86400),'ends_at'=>gmdate('Y-m-d\TH:i',$s->now()+93600),'closes_at'=>gmdate('Y-m-d\TH:i',$s->now()+82800),'timezone'=>'UTC','capacity'=>'2','price'=>'0','vat_percent'=>'0','currency'=>'ZAR','status'=>'open','meeting'=>'SECRET FREE MEETING'];
+    $freeDate=$s->saveOccurrence($freeInput);
+    $assert($freeDate['product_code']===''&&$s->occurrencePrice($freeDate)['amount_minor']===0,'Free date has no payment product');
+    $freeKey=bin2hex(random_bytes(32));
+    $freeBooking=$s->prepareBooking($freeDate['id'],array_merge($input,['quantity'=>'2','attendees'=>"Free One\nFree Two"]),$freeKey);
+    $assert($freeBooking['state']==='confirmed'&&(int)$freeBooking['amount_minor']===0&&$freeBooking['provider']==='none','Free booking confirms without provider');
+    $assert(count($s->bookingTickets($freeBooking))===2,'Free group registration issues exactly one ticket per person');
+    $assert($s->prepareBooking($freeDate['id'],array_merge($input,['quantity'=>'2','attendees'=>"Free One\nFree Two"]),$freeKey)['id']===$freeBooking['id'],'Free retry is idempotent');
+    $assert(count($s->bookingTickets($freeBooking))===2,'Free retry does not duplicate tickets');
+    $assert($s->intentFor($freeBooking)===null,'Free registration has no payment intent');
+    $reject(fn()=>$s->checkout($freeBooking),'hold_expired');
+    $reject(fn()=>$s->prepareBooking($freeDate['id'],$input,bin2hex(random_bytes(32))),'sold_out');
+    $freeTicket=$s->bookingTickets($freeBooking)[0];
+    $freeToken=$policy->token('ticket',$freeTicket['id'],$freeTicket['revision']);
+    $assert($s->ticket($freeToken)!==null,'Free ticket grants private arrival details');
+    /** Template fixture. @author Derek Keats <derek@dkeats.com> */
+    $renderer=new class($engine,'events') extends ChisimbaObject {
+        public function render($name,$variables) { extract($variables); ob_start(); if($name==='contribution') require __DIR__.'/../templates/content/common.php'; require __DIR__.'/../templates/content/'.$name.'_tpl.php'; return ob_get_clean(); }
+    };
+    $viewVars=['eventService'=>$s,'eventPolicy'=>$policy,'eventCsrf'=>'test','eventBooking'=>$freeBooking,'eventBookingTickets'=>$s->bookingTickets($freeBooking),'eventRecord'=>$event,'eventOccurrence'=>$freeDate,'eventToken'=>$policy->token('booking',$freeBooking['id']),'eventPublic'=>$s->publicEvent($event['id']),'eventRequestKey'=>bin2hex(random_bytes(32)),'eventOffer'=>'','eventCampaign'=>'','eventTicketData'=>$s->ticket($freeToken)];
+    foreach(['view','booking','ticket','editor','schedule'] as $viewName) {
+        $html=$renderer->render($viewName,$viewVars);
+        $assert($html!==''&&!str_contains($html,'Warning:'),'Free template renders: '.$viewName);
+        if($viewName==='view') $assert(!str_contains($html,'SECRET FREE MEETING')&&str_contains($html,'Register and get tickets'),'Free public booking action and privacy');
+        if($viewName==='booking') $assert(!str_contains($html,'action=checkout'),'Free booking never offers checkout');
+    }
+    $s->saveOccurrence(array_merge($freeInput,['id'=>$freeDate['id'],'revision'=>$freeDate['revision'],'status'=>'cancelled']));
+    $assert($store->one('bookings',$freeBooking['id'])['state']==='cancelled','Free cancellation does not request a refund');
+    $assert($s->ticket($freeToken)===null,'Free cancellation revokes ticket');
+    $reject(fn()=>$s->saveEvent(['title'=>'Invalid contribution','summary'=>'Test','description'=>'Test','contribution_url'=>'javascript:alert(1)']),'field:contribution_url:contribution_invalid');
+    $contribution=$s->saveEvent(['title'=>'Contribution QA','summary'=>'Test','description'=>'Test','status'=>'published','contribution_url'=>'https://example.org/support']);$created[]=$contribution['id'];
+    $assert($s->publicEvent($contribution['id'])['details']['contribution_url']==='https://example.org/support','Contribution is public before any booking or attendance');
+    $supportHtml=$renderer->render('contribution',array_merge($viewVars,['contributionDetails'=>$s->details($contribution),'contributionFree'=>true]));
+    $assert(str_contains($supportHtml,'href="https://example.org/support"')&&str_contains($supportHtml,'voluntary contribution'),'Contribution renders a separate optional action');
+    $assert(trim($renderer->render('contribution',array_merge($viewVars,['contributionDetails'=>[]])))==='','Absent contribution renders no empty card');
+    $paidSupport=$renderer->render('contribution',array_merge($viewVars,['contributionDetails'=>$s->details($contribution),'contributionFree'=>false]));
+    $assert(trim($paidSupport)==='','Paid bookings hide contribution links');
+    $rich=$s->saveEvent(['title'=>'Formatting QA','summary'=>'<p>A <strong>formatted</strong> summary</p><script>alert(1)</script>','description'=>'<p>A walk</p><ul><li>Birds</li></ul>','default_capacity'=>'18','default_admission_type'=>'paid','default_price'=>'125.00','contribution_text'=>'Optional support text']);$created[]=$rich['id'];
+    $heroEvent=$s->publicEvent($event['id']);
+    $heroEvent['details']['image_url']='https://example.org/next-event.jpg';
+    $heroEvent['occurrences']=[['starts_at'=>$s->now()+3600,'ends_at'=>$s->now()+7200,'timezone'=>'UTC','status'=>'open','remaining'=>5,'price'=>null]];
+    $heroHtml=$renderer->render('catalogue',array_merge($viewVars,['eventPublicRecords'=>[$heroEvent]]));
+    $assert(str_contains($heroHtml,'chisimba-discovery-hero--photo')&&str_contains($heroHtml,'class="chisimba-discovery-hero__background" src="https://example.org/next-event.jpg"'),'Next event photo fills the discovery hero');
+    $heroEvent['occurrences'][0]['status']='cancelled';
+    $heroHtml=$renderer->render('catalogue',array_merge($viewVars,['eventPublicRecords'=>[$heroEvent]]));
+    $assert(!str_contains($heroHtml,'chisimba-discovery-hero--photo'),'Cancelled dates do not supply the hero');
+    $assert(str_contains($s->formatted($rich,'summary'),'<strong>')&&!str_contains($s->formatted($rich,'summary'),'<script'),'Rich text preserves formatting and removes scripts');
+    $assert(!str_contains($rich['summary'],'<strong>'),'Sharing summary remains plain text');
+    $assert($rich['status']==='draft'&&$s->publicEvent($rich['id'])===null,'Saving a new draft never publishes it');
+    $assert($s->previewEvent($rich['id'])['id']===$rich['id'],'Organiser can preview draft');
+    $user->logged=false;
+    $reject(fn()=>$s->previewEvent($rich['id']),'forbidden');
+    $user->logged=true; $user->admin=false;
+    $reject(fn()=>$s->previewEvent($rich['id']),'forbidden');
+    $user->admin=true;
+    $previewVars=array_merge($viewVars,['eventPreview'=>true,'eventPreviewId'=>$event['id'],'eventPublic'=>$s->previewEvent($event['id']),'eventPublicRecords'=>[$s->previewEvent($event['id'])]]);
+    foreach(['view','catalogue'] as $previewTemplate) {
+        $html=$renderer->render($previewTemplate,$previewVars);
+        $assert(str_contains($html,'Private preview')&&!str_contains($html,'action=book')&&!str_contains($html,'action=waitlist')&&!str_contains($html,'data-share-event'),'Preview has no booking, waitlist or sharing controls');
+        $assert(!str_contains($html,'SECRET FREE MEETING'),'Preview keeps public-safe location projection');
+    }
+    $assert($s->event($rich['id'])['status']==='draft'&&$s->publicEvent($rich['id'])===null,'Preview leaves draft private');
+
+    $publicationInput=['id'=>$rich['id'],'revision'=>$rich['revision'],'title'=>$rich['title'],'summary'=>'Summary','description'=>'Description','status'=>'draft','publication_action'=>'published'];
+    $published=$s->saveEvent($publicationInput);
+    $assert($published['status']==='published'&&$s->publicEvent($rich['id'])!==null,'Explicit Publish makes the event public');
+    $publicationInput['revision']=$published['revision']; $publicationInput['publication_action']='draft';
+    $unpublished=$s->saveEvent($publicationInput);
+    $assert($unpublished['status']==='draft'&&$s->publicEvent($rich['id'])===null,'Return to draft removes public access');
+    foreach([[],[$s->publicEvent($event['id'])]] as $publicRows) {
+        $html=$renderer->render('catalogue',array_merge($viewVars,['eventPublicRecords'=>$publicRows]));
+        $assert(str_contains($html,'chisimba-discovery-hero')&&!str_contains($html,'SECRET FREE MEETING'),'Catalogue renders empty and populated states without private details');
+    }
+
+    $assert($s->newDateDefaults($rich)['capacity']===18&&$s->newDateDefaults($rich)['price']==='125.00','New dates inherit participant limit and price');
+    $assert(str_contains($s->formatted(['description'=>"Old plain\ntext",'details'=>'{}'],'description'),'<br'),'Legacy plain descriptions retain line breaks');
+    $reject(fn()=>$s->saveOccurrence(array_merge($freeInput,['admission_type'=>'paid','price'=>'0'])),'field:price:paid_price_required');
+    $explicitFree=$s->saveOccurrence(array_merge($freeInput,['admission_type'=>'free','price'=>'125.00','vat_percent'=>'15']));
+    $assert($s->occurrencePrice($explicitFree)['amount_minor']===0,'Explicit free selection ignores stale paid price');
+    echo "PASS: free group tickets, no provider or payment intent, duplicate registration, full capacity, private ticket access, free cancellation and contribution URL validation.\n";
     echo "PASS: real database transactions, concurrent last seat, duplicate booking/callback, immutable VAT, private location filtering, scoped tokens, permission denial, transfers, check-in replay, review consent, refunds, late-payment recovery, group tickets, helper scopes and waitlist offers.\n";
 } finally {
     // Only remove rows reachable from this run's synthetic event IDs.

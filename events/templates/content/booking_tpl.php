@@ -4,7 +4,7 @@
 <?php if(!empty($eventService->details($eventRecord)['contact'])): ?><p><?=$t('contact')?>: <?=$esc($eventService->details($eventRecord)['contact'])?></p><?php endif; ?>
 <p><?=$t('reference')?>: <?=$esc($b['id'])?></p><p role="status"><?=$t($b['state'])?></p>
 <p><?=$esc($b['quantity'])?> <?=$t('tickets')?> · <?=$esc($b['currency'])?> <?=number_format($b['amount_minor']/100,2)?></p>
-<p><?=$t('vat_included')?>: <?=$esc($b['currency'])?> <?=number_format($b['vat_minor']/100,2)?></p>
+<?php if((int)$b['amount_minor']===0): ?><p><?=$t('free_booking_hint')?></p><?php else: ?><p><?=$t('vat_included')?>: <?=$esc($b['currency'])?> <?=number_format($b['vat_minor']/100,2)?></p><?php endif; ?>
 <?=$this->getObject('contextualhelp','help')->show('events','tickets',true)?>
 <?php if($b['state']==='held'&&(int)$b['expires_at']>time()): ?>
 <p><?=$t('hold_hint')?></p><form method="post" action="<?=$url('checkout')?>"><?php $csrf(); $hidden('token',$eventToken); ?><button class="button" type="submit"><?=$t('pay')?></button></form>
@@ -16,3 +16,5 @@
 <label><?=$t('attendee')?> <input name="attendee" required maxlength="191" value="<?=$esc($ticket['attendee'])?>"></label><button type="submit" class="button"><?=$t('transfer')?></button></form></details></section>
 <?php endforeach; endif; ?>
 <a href="<?=$url('booking',['token'=>$eventToken])?>"><?=$t('refresh')?></a>
+
+<?php $contributionDetails=$eventService->details($eventRecord); $contributionFree=(int)$b['amount_minor']===0; require __DIR__.'/contribution_tpl.php'; ?>

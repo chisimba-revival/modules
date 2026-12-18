@@ -1,6 +1,6 @@
 # Events
 
-Paid in-person events for Chisimba. Author: Derek Keats <derek@dkeats.com>.
+Free and paid in-person events for Chisimba. Author: Derek Keats <derek@dkeats.com>.
 
 An event is reusable public content. An occurrence owns its date, capacity,
 immutable product price and **private** meeting point, directions and parking.
@@ -9,7 +9,7 @@ No account or marketing subscription is required to purchase.
 
 ## Installation
 
-Install/update `payment-service` to **1.035**, then install `events` **1.000**
+Install/update `payment-service` to **1.035**, then install `host-service` and `events` **1.011**
 through Module Catalogue. The standard post-install hook registers the `events`
 `manage` capability, verifies required uniqueness constraints and creates the
 private signing key once. Updates preserve the key and all event records. Never
@@ -258,3 +258,69 @@ Before launch, complete those checks, register dependencies through Module
 Catalogue, and configure the documented maintenance and delivery workers.
 Authenticated long-lived forms depend on framework Security 3.112 or later.
 The stored development samples are database records and do not travel with Git.
+
+## Free registration and voluntary contributions
+
+Set the ticket price to **0** for free entry. No payment product, provider or
+checkout is needed for that date. Registration confirms places and issues QR
+tickets in one transaction. Repeated requests cannot duplicate tickets; capacity,
+private arrival details and check-in rules are identical to paid events. Cancelling
+free bookings revokes tickets without flagging a refund. Existing paid bookings
+retain their original price and refund treatment when a date's price changes.
+
+The event editor's **Optional contribution** section accepts an HTTP(S) support
+link. It is shown on the public event page, booking confirmation and ticket from
+the start, for both free and paid events. It opens separately and never affects
+capacity, ticket price or admission. Leave it blank to omit the section. The site
+does not track payments made through that external link.
+
+Deployment requires both `events` and `host-service` source directories, then a
+normal Module Catalogue refresh and installation. Deployed to Kengasolutions on 30 November 2026: Events 1.011 and Host Service
+1.000, using existing Payment Service 1.037. The active application snapshot was
+preserved. Database/configuration backup: `/srv/kengasolutions.com/backups/events-20261130-144805`.
+Verified catalogue registration, wide-block rendering, anonymous public listing
+and Derek’s organiser/editor access. No events were published or payment settings
+changed. The main local site on port 8445 still uses its separate GrassGuide snapshot.
+
+## Editor update 1.012
+
+Participants and pricing are visible in the event editor. Defaults are copied to
+new dates; existing dates retain their own capacity and pricing. Date editors also
+have an explicit Free/Paid selector, with a positive price required for Paid.
+Summary and description use the shared rich-text editor and sanitiser. The summary
+retains a plain-text value for sharing and metadata; formatted summary HTML lives
+in event details, avoiding a schema change. Historical plain text remains readable.
+The host creation form opens when there is no selected host. Contribution text and
+links render only for free dates and free booking snapshots, including tickets;
+changing a date's price does not change whether an existing booking was free.
+
+### Editor presentation 1.013 (3 December 2026)
+
+Event and date editor actions use shared iconservice icons. The shared skin spaces save status and following fields; unsaved status uses the semantic danger colour and an accessible live status. Host creation uses the shared disclosure and field spacing. Deployed to Kengasolutions; desktop/mobile Chrome checks and runtime tests passed.
+
+### Date defaults 1.014 (3 December 2026)
+
+Selecting a start time suggests an end three hours later and booking closure one hour earlier, using event wall-clock time. Suggestions follow start changes until edited manually; saved/restored times remain intact. Midnight and year transitions are covered by `node events/tests/date_defaults_test.cjs` from the modules root. Deployed to Kengasolutions.
+
+### Featured hero 1.016 (3 December 2026)
+
+Public catalogue hero uses the nearest future, non-cancelled published occurrence's event image as a full background with a contrast overlay. No draft images are exposed; absent images retain the compass fallback. Shared skin owns responsive treatment. Runtime checks cover photo rendering and cancelled-date exclusion. Deployed to Kengasolutions; existing draft currently has no stored image URL.
+
+### Private preview and organiser navigation 1.017 (3 December 2026)
+
+Save and preview shows saved content without publishing. Organiser-only `preview` supports event and isolated catalogue/hero views, reusing the public-safe projection. Preview responses are private/no-store/noindex; no booking, waitlist or sharing controls are rendered. Existing event permissions apply; no public preview token is introduced. The event editor lists saved dates, and editor/date/preview screens have top-level Manage events navigation. Runtime checks cover anonymous/unprivileged denial, unchanged draft visibility and disabled actions.
+
+### Saved-date routing 1.018 (3 December 2026)
+
+Save and review dates reopens the sole saved date, or anchors to the saved-date list when there are several. Add a date remains an explicit separate action; new and existing date screens have distinct headings. This avoids presenting an empty new-date form as though saved times disappeared. Existing event times were verified unchanged in live Chrome.
+
+### Administration entry 1.019 (4 December 2026)
+
+Events registers an `admin_shared` task with the shared calendar icon and direct `manage` route. Admin search includes events, bookings, tickets and dates. Deployed through the normal Module Catalogue update on Kengasolutions; no event publication state is changed.
+
+### Public image flow 1.020 (4 December 2026)
+
+Standalone featured and gallery images use the shared `chisimba-content-image`
+primitive with intrinsic height. The card thumbnail's 100% block size must only
+be used inside its bounded media wrapper; using it directly in an event section
+caused description and booking content to overlap, reported in Firefox.
