@@ -335,6 +335,21 @@ The isolated suite covers real stored bytes, rollback/cleanup, permissions, line
 mapping, archive/block/resume and worker merging. With `--preview` running, use
 `python3 grassguide/tests/http_photos.py` for the HTTP byte delivery contract.
 
+### Checklist database constraint
+
+Run `php packages/grassguide/scripts/repair_checklists.php` from the runtime root
+after installing the module and when upgrading an older installation. The normal
+catalogue index path creates a lookup index even when the declaration says unique.
+Both sync paths depend on a unique, single-column user_id constraint for their
+insert-on-duplicate operation.
+
+If unique_owner is false, back up tbl_grassguide_checklists, review the preview,
+then run the command with `--apply`. It locks only this table, rejects conflicts
+before removing anything, keeps the lowest puid for each identical set and creates
+the constraint via the framework schema service. DDL is not transactional.
+Repeat the preview to verify zero duplicates and unique_owner true. If copies
+disagree, investigate before reconciling. A union of the IDs could undo unticks.
+
 ### Personal Markdown download (0.048)
 
 On Catalogue or Grass app premium, **Download my checked grasses (.md)** exports
