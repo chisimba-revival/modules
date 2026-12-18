@@ -145,10 +145,17 @@ class events extends controller
                         $draft=$this->input();
                         try {
                             $this->post();
-                            $count=$this->service->queueBookingMessage($o['id'],$draft,$this->param('audience'));
-                            $this->setVar('eventNotice',$count?'email_queued':'email_duplicate');
-                            $this->setVar('eventQueuedCount',$count);
-                            return $this->route('operations');
+                            if(($draft['delivery']??'')==='test') {
+                                $this->service->queueTestMessage($o['id'],$draft);
+                                $this->setVar('eventNotice','test_queued');
+                            } elseif(($draft['delivery']??'')==='all') {
+                                $count=$this->service->queueBookingMessage($o['id'],$draft,$this->param('audience'));
+                                $this->setVar('eventNotice',$count?'email_queued':'email_duplicate');
+                                $this->setVar('eventQueuedCount',$count);
+                                return $this->route('operations');
+                            } else {
+                                throw new DomainException('invalid');
+                            }
                         } catch(DomainException $error) {
                             $reason=$error->getMessage();
                             if($reason==='forbidden') throw $error;
@@ -163,6 +170,7 @@ class events extends controller
                     $this->setVar('eventAudience',hash('sha256',serialize([$o['id'],$sender,$contacts])));
                     $this->setVar('eventContactCount',count($contacts));
                     $this->setVar('eventSender',$sender);
+                    $this->setVar('eventTestRecipient',$this->service->testRecipient());
                     $this->setVar('eventDraft',$draft);
                     return 'email_tpl.php';
                 }

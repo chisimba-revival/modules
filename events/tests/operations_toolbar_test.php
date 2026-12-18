@@ -10,6 +10,8 @@ class EventsToolbarFixture extends eventservice
     public function rows($table,$where,$lock=false) { return $this->bookings; }
     public function canManage($event) { return $this->manager; }
     public function transaction($operation) { return $operation(); }
+    public function isLoggedIn() { return true; }
+    public function email() { return 'me@example.org'; }
     public function emailSender() { return 'sender@example.org'; }
     public function queueEmail($message) {
         $key=$message['idempotencyKey'];
@@ -60,4 +62,14 @@ $view->manager=true;
 if($view->queued||$view->queueBookingMessage('123',$draft,$hash)!==2
     ||$view->queueBookingMessage('123',$draft,$hash)!==0
     ||array_column($view->queued,'to')!==['ONE+walk@example.org','two@example.org']) throw new RuntimeException('Queue mismatch');
+$test=['subject'=>'Walk','message'=>'See you Sunday','csrf_token'=>'synthetic','to'=>'other@example.org','confirm'=>'yes'];
+$view->queueTestMessage('123',$test);
+$view->queueTestMessage('123',$test);
+$copy=end($view->queued);
+if(count($view->queued)!==3||$copy['to']!=='me@example.org'||$copy['subject']!=='Walk'||$copy['text']!==$test['message']) throw new RuntimeException('Test delivery mismatch');
+$view->manager=false;
+try {
+    $view->queueTestMessage('123',$test);
+    throw new RuntimeException('Unauthorised test');
+} catch(DomainException $expected) {}
 echo "Operations toolbar and private queue passed\n";

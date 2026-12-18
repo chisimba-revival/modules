@@ -7,9 +7,13 @@
     <p><?=$t('email_contacts')?>: <strong><?=(int)$eventContactCount?></strong> · <?=$t('email_details')?></p>
     <?php $field('subject',$eventDraft['subject']??'','text',true);
           $field('message',$eventDraft['message']??'','textarea',true,10); ?>
+    <div class="chisimba-form-field chisimba-form-actions chisimba-form-actions--equal">
+        <button class="button chisimba-button-secondary" type="submit" name="delivery" value="test" formnovalidate <?=!$eventSender||!$eventTestRecipient?'disabled':''?>><?=$icon('mail')?> <?=$t('test_send')?></button>
+        <span><?=$eventTestRecipient?$esc($eventTestRecipient):$t('test_no_address')?></span>
+    </div>
     <label><input required type="checkbox" name="confirm" value="yes"> <?=$t('confirm_email')?></label>
     <div class="chisimba-form-actions chisimba-form-actions--equal">
-        <button class="button" type="submit" <?=!$eventSender||!$eventContactCount?'disabled':''?>><?=$icon('send')?> <?=$t('queue_email')?></button>
+        <button class="button" type="submit" name="delivery" value="all" <?=!$eventSender||!$eventContactCount?'disabled':''?>><?=$icon('send')?> <?=$t('queue_email')?></button>
         <a class="button chisimba-button-secondary" href="<?=$url('operations',['id'=>$id])?>"><?=$icon('arrow-left')?> <?=$t('operations')?></a>
         <?=$this->getObject('contextualhelp','help')->show('events','arrival',true)?>
     </div>

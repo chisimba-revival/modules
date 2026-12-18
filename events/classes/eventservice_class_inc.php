@@ -460,11 +460,42 @@ class eventservice extends ChisimbaObject
             && trim((string)$config->getValue('COMMUNICATION_SENDGRID_API_KEY','communications'))!=='' ? $from : '';
     }
 
-    public function queueBookingMessage($id,array $draft,$audience)
+    public function testRecipient()
+    {
+        $user=$this->getObject('user','security');
+        $email=$user->isLoggedIn()?trim((string)$user->email()):'';
+        return filter_var($email,FILTER_VALIDATE_EMAIL)?$email:'';
+    }
+
+    public function queueTestMessage($id,array $draft)
+    {
+        $o=$this->occurrence($id);
+        $event=$o?$this->event($o['event_id']):null;
+        if(!$event||!$this->policy->canManage($event)) throw new DomainException('forbidden');
+        $to=$this->testRecipient();
+        if(!$to) throw new DomainException('test_no_address');
+        if(!$this->emailSender()) throw new DomainException('email_unavailable');
+        [$subject,$message]=$this->messageFields($draft);
+        // A test is independent of the attendee queue, even for a registered organiser.
+        $result=$this->getObject('communicationservice','communications')->queueEmail([
+            'to'=>$to,'subject'=>$subject,'text'=>$message,
+            'idempotencyKey'=>'events:test:'.hash('sha256',$draft['csrf_token']),
+            'metadata'=>['purpose'=>'event_organiser_test']
+        ]);
+        if(empty($result['ok'])) throw new RuntimeException('Test message queue failed');
+    }
+
+    private function messageFields(array $draft)
     {
         $subject=$this->field($draft,'subject',200,true);
         $message=$this->field($draft,'message',10000,true);
         if(strpbrk($subject,"\r\n")!==false) throw new DomainException('invalid');
+        return [$subject,$message];
+    }
+
+    public function queueBookingMessage($id,array $draft,$audience)
+    {
+        [$subject,$message]=$this->messageFields($draft);
         if(($draft['confirm']??'')!=='yes') throw new DomainException('confirm_email');
         $sender=$this->emailSender();
         if(!$sender) throw new DomainException('email_unavailable');
