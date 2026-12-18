@@ -2,6 +2,13 @@
 define('GRASSGUIDE_MIGRATION_TEST',true);
 require dirname(__DIR__).'/scripts/repair_checklists.php';
 $stored=fn()=>$store->selectExactPrepared('SELECT user_id,payload,updated_at FROM tbl_grassguide_checklists ORDER BY user_id,puid');
+// Reproduce a pre-fix installation in the disposable fixture, even on a fixed framework.
+if(repairGrassChecklists($store,false)['unique_owner']){
+    ggCheck(count($stored())===count(array_unique(array_column($stored(),'user_id'))),'Fresh installs enforce one checklist per account');
+    (new ChisimbaDatabaseSchema($store))->dropIndex('tbl_grassguide_checklists','grassguide_checklist_owner');
+    $copy=$stored()[0];
+    $store->executeExactPrepared('INSERT INTO tbl_grassguide_checklists (user_id,payload,updated_at) VALUES (?,?,?)',array_values($copy));
+}
 $original=$stored();
 $insert='INSERT INTO tbl_grassguide_checklists (user_id,payload,updated_at) VALUES (?,?,?)';
 $store->executeExactPrepared($insert,['conflict','{"ids":[]}',gmdate('Y-m-d H:i:s')]);

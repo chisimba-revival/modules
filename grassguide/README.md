@@ -338,8 +338,8 @@ mapping, archive/block/resume and worker merging. With `--preview` running, use
 ### Checklist database constraint
 
 Run `php packages/grassguide/scripts/repair_checklists.php` from the runtime root
-after installing the module and when upgrading an older installation. The normal
-catalogue index path creates a lookup index even when the declaration says unique.
+after installing the module and when upgrading an older installation. Older
+catalogues created a lookup index even when the declaration specified unique.
 Both sync paths depend on a unique, single-column user_id constraint for their
 insert-on-duplicate operation.
 
