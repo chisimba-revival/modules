@@ -463,7 +463,12 @@ class eventservice extends ChisimbaObject
     public function testRecipient()
     {
         $user=$this->getObject('user','security');
-        $email=$user->isLoggedIn()?trim((string)$user->email()):'';
+        // Native sign-in can supply the account ID without caching its email.
+        if(!$user->isLoggedIn()) return '';
+        $id=$user->userId();
+        if(!$id) return '';
+        $profile=$user->getUserDetails($id);
+        $email=trim((string)($profile['emailaddress']??''));
         return filter_var($email,FILTER_VALIDATE_EMAIL)?$email:'';
     }
 

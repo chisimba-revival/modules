@@ -10,8 +10,13 @@ class EventsToolbarFixture extends eventservice
     public function rows($table,$where,$lock=false) { return $this->bookings; }
     public function canManage($event) { return $this->manager; }
     public function transaction($operation) { return $operation(); }
-    public function isLoggedIn() { return true; }
-    public function email() { return 'me@example.org'; }
+    public $signedIn=true, $profileEmail=' me@example.org ';
+    public function isLoggedIn() { return $this->signedIn; }
+    public function userId() { return 'organiser'; }
+    public function email() { return ''; }
+    public function getUserDetails($id) {
+        return $id==='organiser'?['emailaddress'=>$this->profileEmail]:false;
+    }
     public function emailSender() { return 'sender@example.org'; }
     public function queueEmail($message) {
         $key=$message['idempotencyKey'];
@@ -67,6 +72,17 @@ $view->queueTestMessage('123',$test);
 $view->queueTestMessage('123',$test);
 $copy=end($view->queued);
 if(count($view->queued)!==3||$copy['to']!=='me@example.org'||$copy['subject']!=='Walk'||$copy['text']!==$test['message']) throw new RuntimeException('Test delivery mismatch');
+$view->signedIn=false;
+if($view->testRecipient()!=='') throw new RuntimeException('Anonymous test recipient');
+$view->signedIn=true;
+$view->profileEmail='invalid';
+try {
+    $view->queueTestMessage('123',$test);
+    throw new RuntimeException('Invalid profile address accepted');
+} catch(DomainException $expected) {
+    if($expected->getMessage()!=='test_no_address') throw $expected;
+}
+$view->profileEmail='me@example.org';
 $view->manager=false;
 try {
     $view->queueTestMessage('123',$test);
