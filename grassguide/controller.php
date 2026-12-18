@@ -80,7 +80,19 @@ class grassguide extends controller
         $service=$this->getObject('grassguideservice','grassguide');
         if (!$service->allowed()) { http_response_code(403); return 'denied_tpl.php'; }
         $action=$this->param('action','index');
-        if (!in_array($action,['messages','savemessage','savemediaview','photoreport','removemediabatch','premium','createpremiumkey','revokepremiumkey','photos','uploadphotos','resumenc','index','setup','edit','membership','setmembership','media','save','savemedia','import','enrich','export','publication','rights','contributors','savecontact','queuepermission','contributorsexport','rightstask','saverights','savepolicy','appexport','commercialpreview'],true)) { http_response_code(404); return 'denied_tpl.php'; }
+        if (!in_array($action,['messages','savemessage','savemediaview','photoreport','removemediabatch','mychecklist','premium','createpremiumkey','revokepremiumkey','photos','uploadphotos','resumenc','index','setup','edit','membership','setmembership','media','save','savemedia','import','enrich','export','publication','rights','contributors','savecontact','queuepermission','contributorsexport','rightstask','saverights','savepolicy','appexport','commercialpreview'],true)) { http_response_code(404); return 'denied_tpl.php'; }
+        if ($action==='mychecklist') {
+            $method=$_SERVER['REQUEST_METHOD']??'';
+            if(!in_array($method,['GET','HEAD'],true)){header('Allow: GET, HEAD');http_response_code(405);return 'denied_tpl.php';}
+            try{$list=$this->getObject('grassguidepremium','grassguide')->myChecklistMarkdown();}
+            catch(DomainException $e){http_response_code(403);return 'denied_tpl.php';}
+            if($list==='')return $this->nextAction('premium');
+            header('Content-Type: text/markdown; charset=UTF-8');
+            header('Content-Disposition: attachment; filename="my-checked-grasses.md"');
+            header('X-Content-Type-Options: nosniff');
+            if($method==='GET')echo $list;
+            exit;
+        }
         if ($action==='contributorsexport') {
             if (!in_array($_SERVER['REQUEST_METHOD']??'',['GET','HEAD'],true)) { http_response_code(405); header('Allow: GET, HEAD'); return 'denied_tpl.php'; }
             $groups=$this->getObject('grassguiderights','grassguide')->ncContributors();

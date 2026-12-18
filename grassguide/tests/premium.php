@@ -5,8 +5,15 @@ foreach(['/framework/app/core_modules/restapi/sql/tbl_rest_api_keys.sql','/share
 $premium=$GLOBALS['objects']['grassguidepremium'];$grants=$GLOBALS['objects']['entitlementservice'];$tokens=$GLOBALS['objects']['tokenauthservice'];
 ggCheck(!$premium->entitlement('fixture-admin')['premium'],'No premium by virtue of admin role');
 ggReject(fn()=>$premium->create(['device_name'=>'Phone']),'premium_required');
+ggReject(fn()=>$premium->myChecklistMarkdown(),'premium_required');
+ggCheck(grassguidepremium::markdown([
+    ['scientific_name'=>'Aristida congesta subsp. barbicollis','common_name'=>'Tassel three-awn','other_names'=>"Aapstertsteekgras\r\nTassel three-awn, Katstertsteekgras"],
+    ['scientific_name'=>'Eragrostis rigidior','common_name'=>'Breëkrulblaar','other_names'=>"breëkrulblaar\n[link](url)"],
+    ['scientific_name'=>'Test species']
+])==="- *Aristida congesta* subsp. *barbicollis* — Tassel three-awn, Aapstertsteekgras, Katstertsteekgras\n- *Eragrostis rigidior* — Breëkrulblaar, \\[link\\](url)\n- *Test species*\n",'One safe Markdown bullet per species with unique multilingual names');
 $grant=$grants->grant(['userId'=>'fixture-admin','entitlementType'=>'premium','resourceType'=>'app','resourceId'=>'lowveld-grasses','sourceType'=>'manual','sourceReference'=>'fixture','idempotencyKey'=>'fixture-premium','correlationId'=>'fixture-premium','grantedByType'=>'system','grantedById'=>'fixture','metadata'=>['reason'=>'Fixture lifetime grant']]);
 ggCheck($grant['ok'],'Canonical grant created');
+ggCheck($premium->myChecklistMarkdown()==='','Empty checklist is not exported');
 $key=$premium->create(['device_name'=>'Phone']);$rows=$premium->keys();ggCheck(count($rows)===1&&!isset($rows[0]['key']),'Credential shown once only');
 $r=$premium->response('GET',$key['key']);$v=json_decode($r['body'],true);
 ggCheck($r['status']===200&&$v['premium']&&$v['lifetime']&&$v['offline_until']<=time()+30*86400,'Verified lifetime status with bounded offline lease');
@@ -24,6 +31,14 @@ $r=$sync($key['key'],$device,[$op]);ggCheck($r['status']===200&&json_decode($r['
 $r=$sync($key['key'],$device2,[['seq'=>1,'id'=>$second,'checked'=>true]]);ggCheck(count(json_decode($r['body'],true)['ids'])===2,'Second device merges without overwriting');
 $sync($key['key'],$device2,[['seq'=>2,'id'=>$species,'checked'=>false]]);
 $r=$sync($key['key'],$device,[$op]);ggCheck(json_decode($r['body'],true)['ids']===[$second],'Lost-response retry does not replay an older change');
+$store->syncChecklist('fixture-other',md5('another'),[$op]);
+$_GET=['user_id'=>'fixture-other'];
+$md=$premium->myChecklistMarkdown();
+ggCheck(substr_count($md,"\n")===1 && str_starts_with($md,'- *'.$store->one($second)['scientific_name'].'*'),'Only own checked species, ignoring user input, unchecked species and other accounts');
+$user->admin=false;ggReject(fn()=>$premium->myChecklistMarkdown(),'forbidden');$user->admin=true;
+$_GET=['action'=>'mychecklist'];$_SERVER['REQUEST_METHOD']='POST';http_response_code(200);
+(new grassguide())->dispatch();ggCheck(http_response_code()===405,'Download is read-only');
+$_GET=[];$_SERVER['REQUEST_METHOD']='GET';http_response_code(200);
 ggCheck($sync($other['key'],$device,[])['status']===403,'Non-premium account cannot read checklist');
 ggCheck($sync($wrong['key'],$device,[])['status']===401,'Wrong scope cannot sync');
 ggCheck($sync($key['key'],$device,[['seq'=>3,'id'=>$species,'checked'=>true]])['status']===422,'Sequence gaps rejected');

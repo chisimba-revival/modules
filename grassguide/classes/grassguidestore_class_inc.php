@@ -114,6 +114,13 @@ class grassguidestore extends dbTable
             return $report;
         });
     }
+    /** Read only the latest ticks, without registering a device or replaying operations. */
+    public function checkedSpeciesIds(string $owner): array
+    {
+        $rows=$this->selectExactPrepared('SELECT payload FROM tbl_grassguide_checklists WHERE user_id=? ORDER BY updated_at DESC LIMIT 1',[$owner]);
+        if(!$rows)return [];
+        return $this->canonicalIds(json_decode($rows[0]['payload'],true,512,JSON_THROW_ON_ERROR)['ids']);
+    }
     /** Serialise per account; device sequence numbers make lost-response retries harmless. */
     public function syncChecklist(string $userId,string $device,array $operations): array
     {
