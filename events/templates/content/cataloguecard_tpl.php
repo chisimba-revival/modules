@@ -18,5 +18,5 @@ $when=$date?(new DateTimeImmutable('@'.(int)$date['starts_at']))->setTimezone(ne
 <p><?=$t($date['status'])?><?php if($date['status']==='open'): ?> · <?=$esc($date['remaining'])?> <?=$t('places_remaining')?><?php endif; ?></p>
 <?php if($date['price']): ?><p><?php if((int)$date['price']['amount_minor']===0): ?><?=$t('free')?><?php else: ?><?=$esc($date['price']['currency'])?> <?=number_format($date['price']['amount_minor']/100,2)?> <?=$t('per_ticket')?><?php endif; ?></p><?php endif; ?>
 <?php elseif($date): ?><p class="chisimba-field-help"><?=$t('past_card_note')?></p><?php endif; ?>
-<div class="chisimba-publication-card__actions"><a class="button" href="<?=$url(!empty($eventPreview)?'preview':'view',['id'=>$e['id']])?>"><?=$icon('arrow-right')?> <?=$t($section==='past'?'view_past':'view_event')?></a></div>
+<div class="chisimba-publication-card__actions"><a class="button" href="<?=$url(!empty($eventPreview)?'preview':'view',['id'=>$e['id']])?>"><?=$this->getObject('iconservice','ui')->render('arrow-right',['decorative'=>true])?> <?=$t($section==='past'?'view_past':'view_event')?></a></div>
 </div></article>
