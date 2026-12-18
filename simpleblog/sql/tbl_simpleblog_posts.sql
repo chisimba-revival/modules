@@ -79,9 +79,10 @@ $indexes = array(
         'userid' => array(),
         'blogid' => array(),
         'post_type' => array(),
-        'post_content' => array(),
-        'post_title' => array(),
-        'post_tags' => array(),
+        // Keep the composite lookup within InnoDB's key limit for long text.
+        'post_content' => array('length' => 128),
+        'post_title' => array('length' => 128),
+        'post_tags' => array('length' => 128),
      )
 );
 $tableIndexes=['simpleblog_source_unique'=>['unique'=>true,'fields'=>['source_key'=>[]]]];
