@@ -24,6 +24,9 @@ if(in_array($grassView,['publication','rights','contributors','rightstask'],true
     $rows=array_filter($all,fn($row)=>($filter==='' || ($filter==='active'?$row['state']!=='archived':$row['state']===$filter)) && ($query==='' || mb_stripos(implode(' ',[$row['scientific_name'],$row['common_name'],$row['other_names'],$row['synonyms']]),$query)!==false));
     echo '<form class="chisimba-form chisimba-form-actions" method="get" action="'.$e($this->uri([],'grassguide')).'">'.$hidden('module','grassguide').$r->field('q',['q'=>$query],200).$r->select('state',['state'=>$filter],['active','draft','reviewed','archived'],true,false,'all_states').$r->button('search','search').'</form>';
     echo '<p>'.sprintf($t('count'),count($rows),count($all)).'</p>';
+    if($this->getObject('grassguidestore','grassguide')->checkedSpeciesIds($s->actor()) && $this->getObject('grassguidepremium','grassguide')->entitlement($s->actor())['premium']){
+        echo '<div class="chisimba-form-actions">'.$r->link('my_checklist','download',['action'=>'mychecklist']).'</div>';
+    }
     if (!$all) echo '<p>'.$t('empty').'</p>';
     echo '<div class="chisimba-story-grid">';
     $thumbnails=$s->catalogueImages($rows);

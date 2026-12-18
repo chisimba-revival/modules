@@ -335,6 +335,14 @@ The isolated suite covers real stored bytes, rollback/cleanup, permissions, line
 mapping, archive/block/resume and worker merging. With `--preview` running, use
 `python3 grassguide/tests/http_photos.py` for the HTTP byte delivery contract.
 
+### Personal Markdown download (0.048)
+
+On Catalogue or Grass app premium, **Download my checked grasses (.md)** exports
+the signed-in Premium administrator’s last synced checklist. One alphabetical bullet
+per species includes the italicised scientific name and comma-separated common
+names. Catalogue filters do not restrict the file. Device-only ticks, projects,
+coordinates, and private notes are excluded. No schema or Android change is needed.
+
 ### Premium checklist (0.017)
 
 The public catalogue is unchanged. Admin → Grass app premium creates/revokes

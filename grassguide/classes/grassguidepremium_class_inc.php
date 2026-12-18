@@ -24,6 +24,33 @@ class grassguidepremium extends ChisimbaObject
         if(!$this->entitlement($id)['premium'])throw new DomainException('premium_required');
         return $id;
     }
+    public function myChecklistMarkdown(): string
+    {
+        $ids=$this->getObject('grassguidestore','grassguide')->checkedSpeciesIds($this->owner());
+        if(!$ids)return '';
+        $checked=array_fill_keys($ids,true);
+        $rows=$this->getObject('grassguideservice','grassguide')->all();
+        return self::markdown(array_filter($rows,fn($row)=>isset($checked[$row['id']])));
+    }
+    /** Catalogue order is alphabetical. Keep each entry on one Markdown line. */
+    public static function markdown(array $rows): string
+    {
+        $escape=static function(string $text): string {
+            $text=preg_replace('/\s+/u',' ',trim($text));
+            return htmlspecialchars(addcslashes($text,'\\*_[]`'),ENT_NOQUOTES|ENT_SUBSTITUTE,'UTF-8');
+        };
+        $out='';
+        foreach($rows as $row){
+            $name=preg_replace('/ (subsp\.|ssp\.|var\.|f\.) /u','* $1 *',$escape($row['scientific_name']));
+            $names=[];
+            foreach(preg_split('/[\r\n,;]+/u',($row['common_name']??'')."\n".($row['other_names']??'')) as $raw){
+                $common=$escape($raw);
+                if($common!=='')$names[mb_strtolower($common)]??=$common;
+            }
+            $out.='- *'.$name.'*'.($names?' — '.implode(', ',$names):'')."\n";
+        }
+        return $out;
+    }
     public function keys(): array
     {
         $id=$this->owner();$rows=$this->getObject('tokenauthservice','security')->listApiKeys($id);
