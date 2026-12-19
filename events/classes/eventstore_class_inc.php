@@ -27,6 +27,11 @@ class eventstore extends dbTable
     }
 
 
+    public function reminderDates($now)
+    {
+        return $this->selectPrepared('SELECT id FROM tbl_events_occurrences WHERE starts_at>? AND starts_at<=? AND status<>?',[$now,$now+86400,'cancelled']);
+    }
+
     public function occupancy($id,$now,$except=null)
     {
         $count=0;

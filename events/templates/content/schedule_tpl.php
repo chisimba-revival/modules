@@ -24,7 +24,8 @@ $v=array_merge($v,$eventService->occurrencePrice($o)??[]); $v['admission_type']=
 <?php $field('vat_percent',$v['vat_percent']??(isset($v['amount_minor'])?$eventService::vatPercentage($v['amount_minor'],$v['vat_minor']??0):'0'),'text',true,3,'vat_percent_hint'); $field('currency',$v['currency']??'ZAR','text',true); ?></div><p class="chisimba-field-help"><?=$t('vat_component')?>: <output data-vat-component><?=isset($v['vat_minor'])?$esc(number_format($v['vat_minor']/100,2,'.','')):'—'?></output>. <?=$t('vat_total_unchanged')?></p></details>
 </section>
 <section class="chisimba-form-card chisimba-form-card--wide chisimba-form-card--compact"><header class="chisimba-form-card__header"><p class="chisimba-eyebrow"><?=$t('ticket_holders_only')?></p><h2><?=$t('private_arrival')?></h2><p><?=$t('location_private')?></p></header>
-<?php $field('meeting',$v['meeting']??'','textarea',false,2,'meeting_hint'); $field('directions',$v['directions']??'','textarea',false,4); $field('parking',$v['parking']??'','textarea',false,2); ?>
+<?php $field('joining_note',$v['joining_note']??'','textarea',false,4,'joining_note_hint');
+$field('meeting',$v['meeting']??'','textarea',($v['status']??'open')!=='cancelled',2,'meeting_hint'); $field('directions',$v['directions']??'','textarea',false,4); $field('parking',$v['parking']??'','textarea',false,2); ?>
 </section>
 <details class="chisimba-form-card chisimba-form-card--wide chisimba-form-card--compact"<?=!empty($v['helpers'])?' open':''?>><summary><?=$t('arrival_team')?></summary><p><?=$t('arrival_team_hint')?></p>
 <div class="chisimba-form-field"><label for="helper_ids"><?=$t('helpers_picker')?></label><select name="helper_ids[]" id="helper_ids" multiple size="4">

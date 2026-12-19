@@ -37,7 +37,10 @@ they cannot edit events or view purchaser emails/payment operations.
    and `15` to calculate an included VAT component of `15.00`.
    The service stores integer minor units and creates a versioned payment product.
    This first release assumes two-decimal currencies such as ZAR.
-3. Put meeting point, parking and directions in the private arrival fields.
+3. Save a future date with meeting instructions before publishing. Add optional
+   directions, parking and a joining note for that date. Confirmed booking contacts
+   receive these details, local times, what to bring and their private ticket link.
+   The joining note supports {FIRSTNAME}. Keep private details out of public fields.
    Those fields are never returned by public catalogue/detail/metadata payloads.
    Calendar exports intentionally omit them as calendar sharing is common.
 4. Publish the event and share its permanent public URL. Copy promotional text,
@@ -324,3 +327,13 @@ Standalone featured and gallery images use the shared `chisimba-content-image`
 primitive with intrinsic height. The card thumbnail's 100% block size must only
 be used inside its bounded media wrapper; using it directly in an event section
 caused description and booking content to overlap, reported in Firefox.
+
+### Confirmation and reminder delivery (1.025)
+
+Run `php packages/events/scripts/reminders.php /absolute/site/root` every five
+minutes alongside the Communications worker for reminders only. An optional
+second argument excludes one occurrence ID when its organiser is reminding
+people manually. This job never replays confirmations or runs full maintenance.
+Confirmed bookings made before the final 24 hours get one reminder per start
+time. Later bookings get the joining instructions at confirmation. The private
+details are included in email and can therefore be forwarded.

@@ -107,6 +107,15 @@ class eventservice extends ChisimbaObject
             $row=['id'=>$old['id']??$createId,'owner_id'=>$old['owner_id']??(string)$this->getObject('user','security')->userId(),
                 'title'=>$this->field($input,'title',191,true),'summary'=>$summary,'description'=>$descriptionHtml,
                 'status'=>$status,'revision'=>($old?(int)$old['revision']:0)+1,'details'=>$this->json($details)];
+            if($status==='published'&&($old['status']??'draft')!=='published') {
+                $ready=false;
+                foreach($this->store->rows('occurrences',['event_id'=>$row['id']],true) as $date) {
+                    if($date['status']==='cancelled'||$date['starts_at']<=$this->now()) continue;
+                    if(trim($this->details($date,'private_details')['meeting']??'')==='') throw new DomainException('joining_required');
+                    $ready=true;
+                }
+                if(!$ready) throw new DomainException('joining_required');
+            }
             if($old) $this->store->save('events',$row['id'],$row); else $this->store->add('events',$row);
             return $row;
         });
@@ -114,7 +123,7 @@ class eventservice extends ChisimbaObject
     public function saveOccurrence(array $input)
     {
         return $this->store->transaction(function()use($input){
-            $event=$this->event($input['event_id']??'');
+            $event=$this->store->one('events',$input['event_id']??'',true);
             if(!$event||!$this->policy->canManage($event)) throw new DomainException('forbidden');
             $createId=$input['create_id']??bin2hex(random_bytes(16));
             if(!is_string($createId)||!preg_match('/^[a-f0-9]{32}$/D',$createId)) throw new DomainException('invalid');
@@ -162,7 +171,8 @@ class eventservice extends ChisimbaObject
             $helpers=array_values(array_filter(array_map('trim',explode(',',$this->field($input,'helpers',1000)))));
             foreach($helpers as $helper) if(!$this->getObject('userservice','security')->findByUserId($helper)) throw new DomainException('invalid');
             $row=['id'=>$id,'event_id'=>$event['id']]+$times+['timezone'=>$timezone,'capacity'=>$capacity,'status'=>$status,'revision'=>$revision,'product_code'=>$amount>0?'event-'.$id:'','price_version'=>$version,
-                'private_details'=>$this->json(['directions'=>$this->field($input,'directions',6000),'parking'=>$this->field($input,'parking',2000),'meeting'=>$this->field($input,'meeting',4000)]),
+                'private_details'=>$this->json(['directions'=>$this->field($input,'directions',6000),'parking'=>$this->field($input,'parking',2000),'meeting'=>$this->field($input,'meeting',4000,$status!=='cancelled'),
+                    'joining_note'=>$this->field($input,'joining_note',4000)]),
                 'details'=>$this->json(['free'=>$amount===0,'currency'=>$currency,'vat_percent'=>$rate,'helpers'=>$helpers,'change_message'=>$this->field($input,'change_message',2000)])];
             if($old) $this->store->save('occurrences',$id,$row); else $this->store->add('occurrences',$row);
             // Cancellation revokes admission immediately. A provider refund remains a separate, visible operation.
@@ -555,9 +565,53 @@ class eventservice extends ChisimbaObject
     public function notifyBooking(array $b,$kind)
     {
         $o=$this->occurrence($b['occurrence_id']); $e=$this->event($o['event_id']);
-        $text=$this->text('mail_'.$kind)."\n\n".$e['title']."\n".$this->date($o['starts_at'],$o['timezone'])."\n".$this->url('booking',['token'=>$this->policy->token('booking',$b['id'])]);
-        // Directions stay behind ticket authorisation, including in email and calendar attachments.
-        return $this->mail($b['email'],$kind,$text,$kind.':'.$b['id'].':'.($kind==='confirmation'?1:$o['revision']));
+        $subject=$this->text('mail_'.$kind);
+        $link=$this->url('booking',['token'=>$this->policy->token('booking',$b['id'])]);
+        $start=$this->date($o['starts_at'],$o['timezone']);
+        $text=$subject."\n\n".$e['title']."\n".$start."\n".$link;
+        if(in_array($kind,['confirmation','reminder'],true)) {
+            if($b['state']!=='confirmed'||$o['status']==='cancelled') return ['ok'=>false,'code'=>'inactive_booking'];
+            $private=$this->details($o,'private_details');
+            $first=$this->greetingName($b['name']??'')?:$this->text('greeting_fallback');
+            $intro=$this->text($kind==='confirmation'?'joining_thanks':'joining_reminder');
+            $parts=[str_replace('{FIRSTNAME}',$first,$intro),$e['title']."\n".
+                $this->text('starts_at').': '.$start."\n".$this->text('ends_at').': '.
+                $this->date($o['ends_at'],$o['timezone']).' ('.$o['timezone'].')'];
+            if(trim($private['joining_note']??'')!=='') $parts[]=str_replace('{FIRSTNAME}',$first,$private['joining_note']);
+            foreach(['meeting','directions','parking'] as $field) {
+                if(trim($private[$field]??'')!=='') $parts[]=$this->text($field)."\n".$private[$field];
+            }
+            $bring=$this->details($e)['bring']??'';
+            if(trim($bring)!=='') $parts[]=$this->text('bring')."\n".$bring;
+            $parts[]=$this->text('joining_link')."\n".$link;
+            $text=implode("\n\n",$parts);
+        }
+        $version=match($kind) {
+            'confirmation'=>1,
+            'reminder'=>$o['starts_at'],
+            default=>$o['revision']
+        };
+        return $this->mail($b['email'],$kind,$text,$kind.':'.$b['id'].':'.$version);
+    }
+
+    /** Run separately from payment, waitlist and follow-up maintenance. */
+    public function queueReminders($id)
+    {
+        return $this->store->transaction(function()use($id){
+            $o=$this->store->one('occurrences',$id,true);
+            $now=$this->now();
+            if(!$o||$o['status']==='cancelled'||$o['starts_at']<=$now||$o['starts_at']>$now+86400
+                ||($this->event($o['event_id'])['status']??'')!=='published') return 0;
+            $count=0;
+            foreach($this->store->rows('bookings',['occurrence_id'=>$id]) as $b) {
+                // Late sign-ups already receive the same instructions at confirmation.
+                if($b['state']!=='confirmed'||$b['created_at']>=$o['starts_at']-86400) continue;
+                $result=$this->notifyBooking($b,'reminder');
+                if(empty($result['ok'])) throw new RuntimeException('Reminder could not be queued');
+                if(($result['code']??'')==='queued') ++$count;
+            }
+            return $count;
+        });
     }
     public function date($epoch,$zone)
     { return $this->getObject('timeanddateservice','timeanddate-service')->formatDateTime(new DateTimeImmutable('@'.(int)$epoch),$zone); }
@@ -574,11 +628,11 @@ class eventservice extends ChisimbaObject
                 $this->notifyBooking($b,$o['status']==='cancelled'?'cancelled':($b['state']==='refund_required'?'refund_required':'confirmation'));
                 if($o['status']!=='cancelled'&&$b['state']==='confirmed') {
                     if($o['revision']>1) $this->notifyBooking($b,'changed');
-                    if($this->now()>=(int)$o['starts_at']-86400&&$this->now()<(int)$o['starts_at']) $this->notifyBooking($b,'reminder');
                     if($this->now()>=(int)$o['ends_at']) $this->notifyBooking($b,'followup');
                 }
             }
         }
+        $this->queueReminders($occurrenceId);
         $this->store->transaction(function()use($o){
             $o=$this->store->one('occurrences',$o['id'],true);
             if($o['status']!=='open'||$this->now()>=(int)$o['closes_at']) return;

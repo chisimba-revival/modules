@@ -27,8 +27,8 @@ try {
     $reference=$hosts->create(['create_id'=>$hostId,'name'=>'Synthetic editor host','biography'=>'Synthetic biography']);
     $assert($hosts->create(['create_id'=>$hostId,'name'=>'Changed retry'])===$reference,'Host retry identity');
     $assert($hosts->profile($reference)['name']==='Synthetic editor host','Retry preserves first profile');
-    $e=$s->saveEvent(['title'=>'Disposable Events editor tests','summary'=>'Synthetic summary','description'=>'Synthetic description','status'=>'published','host_reference'=>$reference,'host_user_id'=>'obsolete-input','difficulty'=>'moderate']); $eventId=$e['id'];
-    $public=$s->publicEvent($eventId); $assert($public['details']['host']==='Synthetic editor host','Selected host replaces obsolete ID');
+    $e=$s->saveEvent(['title'=>'Disposable Events editor tests','summary'=>'Synthetic summary','description'=>'Synthetic description','status'=>'draft','host_reference'=>$reference,'host_user_id'=>'obsolete-input','difficulty'=>'moderate']); $eventId=$e['id'];
+    $public=$s->previewEvent($eventId); $assert($public['details']['host']==='Synthetic editor host','Selected host replaces obsolete ID');
     $assert($public['details']['host_biography']==='Synthetic biography','Shared biography resolves');
     $assert($public['details']['terms']==='Synthetic default terms','Configured terms applied');
     $assert(!isset($public['details']['host_reference']),'Internal host reference not public');

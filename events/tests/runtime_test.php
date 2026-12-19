@@ -10,7 +10,7 @@ $engine->loadClass('eventservice','events'); $engine->loadClass('eventpolicy','e
 /** Synthetic identity; never grants privileges to a persisted account. @author Derek Keats <derek@dkeats.com> */
 class EventFixtureUser { public $admin=true; public $logged=true; public function isAdmin(){return $this->admin;} public function isLoggedIn(){return $this->logged;} public function userId(){return 'events-test-user';} }
 /** In-memory outbox prevents external deliveries. @author Derek Keats <derek@dkeats.com> */
-class EventFixtureMail { public $messages=[]; public function queueEmail($m){$this->messages[$m['idempotencyKey']]=$m;return ['ok'=>true];} }
+class EventFixtureMail { public $messages=[]; public function queueEmail($m){$key=$m['idempotencyKey']; if(isset($this->messages[$key])) return ['ok'=>true,'code'=>'already_queued']; $this->messages[$key]=$m;return ['ok'=>true,'code'=>'queued'];} }
 /** Provider ledger fixture: no credentials or network. @author Derek Keats <derek@dkeats.com> */
 class EventFixturePayments { public $rows=[]; public $available=true; public function providerAvailable($p){return $this->available&&$p==='yoco';} public function intent($id){return $this->rows[$id]??null;} }
 /** Permission fixture uses the real capability signing implementation. @author Derek Keats <derek@dkeats.com> */
@@ -38,11 +38,14 @@ if(($argv[1]??'')==='--race') {
 if(($argv[1]??'')==='--library') return;
 $created=[];
 try {
-    $event=$s->saveEvent(['title'=>'Disposable Events QA','summary'=>'Synthetic test only','description'=>'Synthetic description','status'=>'published','public_area'=>'Broad public area','terms'=>'Synthetic terms','followup'=>'Private follow-up material']); $created[]=$event['id'];
+    $eventInput=['title'=>'Disposable Events QA','summary'=>'Synthetic test only','description'=>'Synthetic description','status'=>'published','public_area'=>'Broad public area','terms'=>'Synthetic terms','followup'=>'Private follow-up material'];
+    $event=$s->saveEvent(['status'=>'draft']+$eventInput); $created[]=$event['id'];
     $reject(fn()=>$s->saveEvent(['id'=>$event['id'],'revision'=>0]),'stale');
     $user->logged=false; $assert(!$policy->canManage($event),'Anonymous cannot manage'); $reject(fn()=>$s->saveEvent(['title'=>'x']),'forbidden'); $user->logged=true;
     $makeDate=function($capacity)use($s,$event){$at=time()+86400;return $s->saveOccurrence(['event_id'=>$event['id'],'starts_at'=>gmdate('Y-m-d\TH:i',$at),'ends_at'=>gmdate('Y-m-d\TH:i',$at+7200),'closes_at'=>gmdate('Y-m-d\TH:i',$at-3600),'timezone'=>'UTC','capacity'=>(string)$capacity,'price'=>'115.00','vat_percent'=>'15','currency'=>'ZAR','directions'=>'SECRET DIRECTIONS','parking'=>'SECRET PARKING','meeting'=>'SECRET MEETING','status'=>'open']);};
-    $o=$makeDate(2); $key=bin2hex(random_bytes(32)); $b=$s->prepareBooking($o['id'],$input,$key);
+    $o=$makeDate(2);
+    $event=$s->saveEvent(['id'=>$event['id'],'revision'=>$event['revision']]+$eventInput);
+    $key=bin2hex(random_bytes(32)); $b=$s->prepareBooking($o['id'],$input,$key);
     $assert($s->prepareBooking($o['id'],$input,$key)['id']===$b['id'],'Idempotent reservation');
     $b2=$s->prepareBooking($o['id'],$input,bin2hex(random_bytes(32)));
     $reject(fn()=>$s->prepareBooking($o['id'],$input,bin2hex(random_bytes(32))),'sold_out');
@@ -55,6 +58,8 @@ try {
     $i=$ledger($b,'awaiting_approval'); $assert(!$s->fulfil(array_merge($i,['state'=>'succeeded']))['ok'],'Forged browser success cannot issue ticket');
     $payments->rows[$i['id']]['state']='succeeded'; $i=$payments->rows[$i['id']];
     $assert($s->fulfil($i)['ok'],'Verified payment issues ticket'); $s->fulfil($i);
+    $notice=$mail->messages['events:confirmation:'.$b['id'].':1']['text'];
+    foreach(['SECRET MEETING','SECRET PARKING','SECRET DIRECTIONS','UTC','action=booking'] as $part) $assert(str_contains($notice,$part),'Paid confirmation missing '.$part);
     $tickets=$s->bookingTickets($b);$assert(count($tickets)===1,'Duplicate callback issues exactly one ticket: '.count($tickets).' state '.($store->one('bookings',$b['id'])['state']??'missing'));$assert(count($mail->messages)===1,'Confirmation email is idempotent');
     $t=$tickets[0]; $token=$policy->token('ticket',$t['id'],$t['revision']);$assert($s->ticket($token)!==null,'Valid ticket sees private arrival details');
     $s->transfer($b,$t['id'],'New Attendee'); $assert($s->ticket($token)===null,'Transfer invalidates old link');
@@ -105,11 +110,15 @@ try {
     $assert($store->occupancy($waitDate['id'],$s->now())===1,'Offer does not double-count inventory');
     // Free registration uses the same locked inventory without consulting a provider.
     $payments->available=false;
-    $freeInput=['event_id'=>$event['id'],'starts_at'=>gmdate('Y-m-d\TH:i',$s->now()+86400),'ends_at'=>gmdate('Y-m-d\TH:i',$s->now()+93600),'closes_at'=>gmdate('Y-m-d\TH:i',$s->now()+82800),'timezone'=>'UTC','capacity'=>'2','price'=>'0','vat_percent'=>'0','currency'=>'ZAR','status'=>'open','meeting'=>'SECRET FREE MEETING'];
+    $freeInput=['event_id'=>$event['id'],'starts_at'=>gmdate('Y-m-d\TH:i',$s->now()+86400),'ends_at'=>gmdate('Y-m-d\TH:i',$s->now()+93600),'closes_at'=>gmdate('Y-m-d\TH:i',$s->now()+82800),'timezone'=>'UTC','capacity'=>'2','price'=>'0','vat_percent'=>'0','currency'=>'ZAR','status'=>'open','meeting'=>'SECRET FREE MEETING','joining_note'=>'SECRET NOTE {FIRSTNAME}'];
     $freeDate=$s->saveOccurrence($freeInput);
     $assert($freeDate['product_code']===''&&$s->occurrencePrice($freeDate)['amount_minor']===0,'Free date has no payment product');
     $freeKey=bin2hex(random_bytes(32));
     $freeBooking=$s->prepareBooking($freeDate['id'],array_merge($input,['quantity'=>'2','attendees'=>"Free One\nFree Two"]),$freeKey);
+    $confirmation=$mail->messages['events:confirmation:'.$freeBooking['id'].':1']['text'];
+    $assert(str_contains($confirmation,'SECRET NOTE Fixture')&&str_contains($confirmation,'SECRET FREE MEETING'),'Personalised free confirmation');
+    $assert(!str_contains(json_encode($s->publicEvent($event['id'])),'SECRET NOTE'),'Private note stays off listing');
+    $assert($s->queueReminders($freeDate['id'])===0,'Final-day registration does not receive an immediate second email');
     $assert($freeBooking['state']==='confirmed'&&(int)$freeBooking['amount_minor']===0&&$freeBooking['provider']==='none','Free booking confirms without provider');
     $assert(count($s->bookingTickets($freeBooking))===2,'Free group registration issues exactly one ticket per person');
     $assert($s->prepareBooking($freeDate['id'],array_merge($input,['quantity'=>'2','attendees'=>"Free One\nFree Two"]),$freeKey)['id']===$freeBooking['id'],'Free retry is idempotent');
@@ -133,10 +142,20 @@ try {
     }
     $s->saveOccurrence(array_merge($freeInput,['id'=>$freeDate['id'],'revision'=>$freeDate['revision'],'status'=>'cancelled']));
     $assert($store->one('bookings',$freeBooking['id'])['state']==='cancelled','Free cancellation does not request a refund');
+    $assert($s->queueReminders($freeDate['id'])===0,'Cancelled dates are skipped');
+    $future=$s->saveOccurrence(['starts_at'=>gmdate('Y-m-d\TH:i',$s->now()+172800),'ends_at'=>gmdate('Y-m-d\TH:i',$s->now()+176400)]+$freeInput);
+    $early=$s->prepareBooking($future['id'],$input,bin2hex(random_bytes(32)));
+    $now=$s->clock;
+    $assert($s->queueReminders($future['id'])===0,'No early reminder');
+    $s->clock=$future['starts_at']-86400;
+    $assert(in_array($future['id'],array_column($store->reminderDates($s->clock),'id'),true),'Due date found');
+    $assert($s->queueReminders($future['id'])===1&&$s->queueReminders($future['id'])===0,'One reminder only');
+    $assert(str_contains($mail->messages['events:reminder:'.$early['id'].':'.$future['starts_at']]['text'],'SECRET FREE MEETING'),'Reminder includes meeting details');
+    $s->clock=$now;
     $assert($s->ticket($freeToken)===null,'Free cancellation revokes ticket');
     $reject(fn()=>$s->saveEvent(['title'=>'Invalid contribution','summary'=>'Test','description'=>'Test','contribution_url'=>'javascript:alert(1)']),'field:contribution_url:contribution_invalid');
-    $contribution=$s->saveEvent(['title'=>'Contribution QA','summary'=>'Test','description'=>'Test','status'=>'published','contribution_url'=>'https://example.org/support']);$created[]=$contribution['id'];
-    $assert($s->publicEvent($contribution['id'])['details']['contribution_url']==='https://example.org/support','Contribution is public before any booking or attendance');
+    $contribution=$s->saveEvent(['title'=>'Contribution QA','summary'=>'Test','description'=>'Test','status'=>'draft','contribution_url'=>'https://example.org/support']);$created[]=$contribution['id'];
+    $assert($s->previewEvent($contribution['id'])['details']['contribution_url']==='https://example.org/support','Contribution is public before any booking or attendance');
     $supportHtml=$renderer->render('contribution',array_merge($viewVars,['contributionDetails'=>$s->details($contribution),'contributionFree'=>true]));
     $assert(str_contains($supportHtml,'href="https://example.org/support"')&&str_contains($supportHtml,'voluntary contribution'),'Contribution renders a separate optional action');
     $assert(trim($renderer->render('contribution',array_merge($viewVars,['contributionDetails'=>[]])))==='','Absent contribution renders no empty card');
@@ -169,6 +188,9 @@ try {
     $assert($s->event($rich['id'])['status']==='draft'&&$s->publicEvent($rich['id'])===null,'Preview leaves draft private');
 
     $publicationInput=['id'=>$rich['id'],'revision'=>$rich['revision'],'title'=>$rich['title'],'summary'=>'Summary','description'=>'Description','status'=>'draft','publication_action'=>'published'];
+    $reject(fn()=>$s->saveEvent($publicationInput),'joining_required');
+    $reject(fn()=>$s->saveOccurrence(['event_id'=>$rich['id'],'meeting'=>' ']+$freeInput),'field:meeting:field_required');
+    $s->saveOccurrence(['event_id'=>$rich['id']]+$freeInput);
     $published=$s->saveEvent($publicationInput);
     $assert($published['status']==='published'&&$s->publicEvent($rich['id'])!==null,'Explicit Publish makes the event public');
     $publicationInput['revision']=$published['revision']; $publicationInput['publication_action']='draft';
