@@ -4,6 +4,7 @@ if(empty($GLOBALS['kewl_entry_point_run']))die('No direct access');
 class grassguidepremium extends ChisimbaObject
 {
     public const SCOPE='grassguide:premium';
+    public function init(){ $this->getObject('grassguideinput','grassguide'); }
     public function entitlement(string $userId): array
     {
         $user=$this->getObject('userservice','security')->findByUserId($userId);

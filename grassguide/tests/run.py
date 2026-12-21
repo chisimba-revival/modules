@@ -36,6 +36,7 @@ try:
     run(['docker','run','--rm',*common,'chisimba-php85-web','-d','display_errors=1','-d','auto_prepend_file=','/module/tests/fresh_dependencies.php'])
     run(['docker','run','--rm',*common,'chisimba-php85-web','-d','display_errors=1','-d','auto_prepend_file=','/module/tests/fresh_photo_dependencies.php'])
     run(['docker','run','--rm',*common,'chisimba-php85-web','-d','display_errors=1','-d','auto_prepend_file=','/module/tests/fresh_billing_dependencies.php'])
+    run(['docker','run','--rm',*common,'chisimba-php85-web','-d','display_errors=1','-d','auto_prepend_file=','/module/tests/fresh_sightings.php'])
     run(['docker','run','--rm',*common,'chisimba-php85-web','-d','display_errors=1','-d','auto_prepend_file=','/module/tests/integration.php'])
     if preview:
         run(['docker','run','--rm','-d','--name',name+'-web','-p','127.0.0.1:8768:8080',*common,'chisimba-php85-web','-d','display_errors=1','-d','auto_prepend_file=','-d','upload_max_filesize=10M','-d','post_max_size=48M','-S','0.0.0.0:8080','/module/tests/preview.php'],stdout=subprocess.DEVNULL)
