@@ -6,7 +6,7 @@ $play=$this->getObject('grassguidebilling','grassguide')->configuration();echo '
 echo '<section class="chisimba-form-card chisimba-form-card--wide chisimba-flow"><h2>'.$t('premium_access').'</h2>';
 if(!$status['premium']){echo '<p>'.$t('premium_required').'</p></section>';return;}
 echo '<p>'.$t('checklist_help').'</p>';
-if($premium->myChecklistMarkdown()!=='')echo '<div class="chisimba-form-actions">'.$r->link('my_checklist','download',['action'=>'mychecklist']).'</div>';
+if($premium->myChecklistMarkdown()!=='')echo '<div class="chisimba-form-actions">'.$r->link('my_checklist','download',['action'=>'mychecklist']).$r->link('my_projects','list',['action'=>'projects']).'</div>';
 else echo '<p role="status">'.$t('checklist_empty').'</p>';
 echo '<p>'.$t($status['lifetime']?'premium_lifetime':'premium_active').'</p><p>'.$t('premium_intro').'</p><p>'.$t('premium_offline').'</p>';
 if(!empty($grassRecord['key']))echo '<div class="chisimba-form-field"><label for="premium-code">'.$t('activation_code').'</label><input id="premium-code" type="text" readonly autocomplete="off" value="'.$e($grassRecord['key']).'"></div>';

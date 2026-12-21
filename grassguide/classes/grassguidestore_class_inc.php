@@ -146,9 +146,20 @@ class grassguidestore extends dbTable
         });
     }
     /** Immutable sighting IDs make offline retries safe; coordinates remain account-private. */
-    public function syncSightings(string $userId,array $records): array
+    private static function effectiveVisits(array $data): array
     {
-        return $this->transactionWithSavepoint(function() use($userId,$records){
+        $visits=$data['sightings']??[];
+        foreach($data['sighting_notes']??[] as $id=>$text)if(isset($visits[$id]))$visits[$id]['notes']=$text;
+        return array_values($visits);
+    }
+    public function projectRecords(string $userId): array
+    {
+        $row=$this->selectExactPrepared('SELECT payload FROM tbl_grassguide_checklists WHERE user_id=?',[$userId])[0]??null;
+        return $row?self::effectiveVisits(json_decode($row['payload'],true,512,JSON_THROW_ON_ERROR)):[];
+    }
+    public function syncSightings(string $userId,array $records,array $changes=[]): array
+    {
+        return $this->transactionWithSavepoint(function() use($userId,$records,$changes){
             $this->executeExactPrepared('INSERT INTO tbl_grassguide_checklists (user_id,payload,updated_at) VALUES (?,?,?) ON DUPLICATE KEY UPDATE user_id=user_id',[$userId,'{"ids":[],"devices":{}}',gmdate('Y-m-d H:i:s')]);
             $row=$this->selectExactPrepared('SELECT payload FROM tbl_grassguide_checklists WHERE user_id=? FOR UPDATE',[$userId])[0];
             $data=json_decode($row['payload'],true,512,JSON_THROW_ON_ERROR);$data['sightings']=$data['sightings']??[];
@@ -158,9 +169,21 @@ class grassguidestore extends dbTable
                 if(count($data['sightings'])>=10000||!$this->one($record['species_id']))throw new DomainException('invalid');
                 $data['sightings'][$id]=$record;$data['ids'][]=$record['species_id'];
             }
+            // Preserve immutable originals for clients retrying an upload after a lost response.
+            $conflicts=[];
+            foreach($changes as $change){
+                $id=$change['id'];
+                $visit=$data['sightings'][$id]??null;
+                if(!$visit || (isset($change['project']) && hash('sha256',$visit['list'])!==$change['project']))throw new DomainException('invalid');
+                $old=$data['sighting_notes'][$id]??$visit['notes'];
+                if($old===$change['notes'])continue;
+                $normal=static fn($s)=>str_replace(["\r\n","\r"],"\n",$s);
+                if($normal($old)!==$normal($change['previous'])){$conflicts[]=$id;continue;}
+                $data['sighting_notes'][$id]=$change['notes'];
+            }
             $data['ids']=$this->canonicalIds($data['ids']);sort($data['ids']);
             $this->executeExactPrepared('UPDATE tbl_grassguide_checklists SET payload=?,updated_at=? WHERE user_id=?',[json_encode($data,JSON_THROW_ON_ERROR),gmdate('Y-m-d H:i:s'),$userId]);
-            return ['user_id'=>$userId,'sightings'=>array_values($data['sightings']),'ids'=>$data['ids']];
+            return ['user_id'=>$userId,'sightings'=>self::effectiveVisits($data),'note_conflicts'=>$conflicts,'ids'=>$data['ids']];
         });
     }
     public function rightsAll(): array { return $this->selectExactPrepared('SELECT * FROM tbl_grassguide_rights ORDER BY target'); }

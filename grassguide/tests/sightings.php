@@ -20,6 +20,23 @@ ggCheck(!str_contains(json_encode($rights->publicExport()),'Home walk'),'Private
 $store->syncChecklist('sighting-other-user',md5('isolated-device'),[]);
 ggCheck($store->syncSightings('sighting-other-user',[])['sightings']===[],'Accounts never share sightings');
 ggCheck($premium->sightingsResponse('OPTIONS','','')['status']===204,'Location sync CORS preflight works');
+$user->admin=true;
+$project=hash('sha256','Home walk');
+$edit=['visit'=>$record['id'],'previous'=>'Flowering','notes'=>'New note'];
+$premium->saveProjectNote($project,$edit);
+foreach([true,false] as $notes)foreach([true,false] as $gps){
+    $md=$premium->projectMarkdown($project,$notes,$gps);
+    ggCheck(str_starts_with($md,'- *')&&str_contains($md,'New note')===$notes&&str_contains($md,'-25.000000')===$gps&&substr_count($md,' UTC')===(int)($notes||$gps),'Independent private project download controls');
+}
+ggCheck(json_decode($call([$record])['body'],true)['sightings'][0]['notes']==='New note','Retry keeps computer edits');
+$edit['notes']='Stale';
+try{$premium->saveProjectNote($project,$edit);throw new Exception('Stale save');}catch(DomainException $e){ggCheck($e->getMessage()==='conflict','Reject stale edit');}
+$patch=['id'=>$record['id'],'previous'=>'New note','notes'=>'Phone'];
+for($i=0;$i<2;$i++){
+    $result=$premium->sightingsResponse('POST',$key,json_encode(['sightings'=>[],'note_changes'=>[$patch]]));
+    ggCheck(json_decode($result['body'],true)['sightings'][0]['notes']==='Phone','Retry phone edit');
+}
+try{$store->syncSightings('sighting-other-user',[],[$patch]);throw new Exception('Foreign edit');}catch(DomainException $e){ggCheck($e->getMessage()==='invalid','Reject foreign edit');}
 $user->admin=true;$premium->revoke(['key_id'=>(string)$credential['id']]);
 ggCheck($call([])['status']===401,'Revoked credentials cannot read sightings');
 echo "PASS private sightings: checklist merge, repeats, retries, rollback, location validation, account isolation and revoked access.\n";

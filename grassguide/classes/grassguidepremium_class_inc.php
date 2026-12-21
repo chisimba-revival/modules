@@ -51,6 +51,58 @@ class grassguidepremium extends ChisimbaObject
         }
         return $out;
     }
+    public function myProjects(): array
+    {
+        $store=$this->getObject('grassguidestore','grassguide');
+        $records=$store->projectRecords($this->owner());
+        if(!$records)return [];
+        $species=array_column($this->getObject('grassguideservice','grassguide')->all(),null,'id');
+        $aliases=$store->speciesAliases();
+        $projects=[];
+        foreach($records as $r){
+            $key=hash('sha256',$r['list']);
+            $id=$aliases[$r['species_id']]??$r['species_id'];
+            $projects[$key]['name']=$r['list'];
+            $projects[$key]['rows'][$id]['species']=$species[$id]??['scientific_name'=>'Unavailable species'];
+            $projects[$key]['rows'][$id]['visits'][]=$r;
+        }
+        uasort($projects,fn($a,$b)=>strnatcasecmp($a['name'],$b['name']));
+        foreach($projects as &$p){
+            uasort($p['rows'],fn($a,$b)=>strnatcasecmp($a['species']['scientific_name'],$b['species']['scientific_name']));
+            foreach($p['rows'] as &$row)usort($row['visits'],fn($a,$b)=>$b['observed_at']<=>$a['observed_at']);
+        }
+        return $projects;
+    }
+    public function projectMarkdown(string $key,bool $notes,bool $gps): string
+    {
+        $project=$this->myProjects()[$key]??null;
+        if(!$project)throw new DomainException('invalid');
+        $out='';
+        foreach($project['rows'] as $row){
+            $out.=self::markdown([$row['species']]);
+            foreach($row['visits'] as $r){
+                $parts=[];
+                if($notes && $r['notes']!=='')$parts[]=htmlspecialchars(addcslashes(preg_replace('/\s+/u',' ',$r['notes']),'\\*_[]' . chr(96)),ENT_NOQUOTES|ENT_SUBSTITUTE,'UTF-8');
+                if($gps && ($l=$r['location']))$parts[]=sprintf('%.6F, %.6F (±%d m)',$l['latitude'],$l['longitude'],round($l['accuracy']));
+                if($parts)$out.='  - '.gmdate('Y-m-d H:i',$r['observed_at']).' UTC — '.implode(' · ',$parts)."\n";
+            }
+        }
+        return $out;
+    }
+    private static function noteChange(array $input): array
+    {
+        if(!is_string($input['id']??null)||!preg_match('/^[a-f0-9]{32}$/D',$input['id'])||!is_string($input['notes']??null)||!is_string($input['previous']??null))throw new DomainException('invalid');
+        $note=grassguideinput::text($input,'notes',1000);
+        if(strlen(mb_convert_encoding($note,'UTF-16LE','UTF-8'))>2000)throw new DomainException('invalid');
+        return ['id'=>$input['id'],'notes'=>str_replace(["\r\n","\r"],"\n",$note),'previous'=>grassguideinput::text($input,'previous',1000)];
+    }
+    public function saveProjectNote(string $key,array $input): void
+    {
+        $change=self::noteChange(['id'=>$input['visit']??null,'notes'=>$input['notes']??null,'previous'=>$input['previous']??null]);
+        $change['project']=$key;
+        $result=$this->getObject('grassguidestore','grassguide')->syncSightings($this->owner(),[],[$change]);
+        if($result['note_conflicts'])throw new DomainException('conflict');
+    }
     public function keys(): array
     {
         $id=$this->owner();$rows=$this->getObject('tokenauthservice','security')->listApiKeys($id);
@@ -95,7 +147,14 @@ class grassguidepremium extends ChisimbaObject
                 }
                 $clean[]=['id'=>$record['id'],'species_id'=>$record['species_id'],'list'=>grassguideinput::text($record,'list',100,true),'notes'=>grassguideinput::text($record,'notes',1000),'observed_at'=>$record['observed_at'],'location'=>$location];
             }
-            $data=$this->getObject('grassguidestore','grassguide')->syncSightings($account['user_id'],$clean);
+            $changes=$input['note_changes']??[];
+            if(!is_array($changes)||!array_is_list($changes)||count($changes)>5)throw new DomainException('invalid');
+            foreach($changes as &$change){
+                if(!is_array($change))throw new DomainException('invalid');
+                $change=self::noteChange($change);
+            }
+            unset($change);
+            $data=$this->getObject('grassguidestore','grassguide')->syncSightings($account['user_id'],$clean,$changes);
             return ['status'=>200,'headers'=>$headers,'body'=>json_encode($data,JSON_THROW_ON_ERROR)];
         }catch(DomainException|JsonException $e){return ['status'=>422,'headers'=>$headers,'body'=>'{"error":"invalid_sighting"}'];}
     }

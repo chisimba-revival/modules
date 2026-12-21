@@ -16,6 +16,7 @@ if ($grassSaved) echo '<p role="status" data-grass-notice>'.$t('saved').'</p>';
 if(in_array($grassView,['publication','rights','contributors','rightstask'],true)) { include __DIR__.'/rights_tpl.php';
 } elseif ($grassView==='photoreport') { include __DIR__.'/photoreport_tpl.php';
 } elseif ($grassView==='messages') { include __DIR__.'/messages_tpl.php';
+} elseif ($grassView==='projects') { include __DIR__.'/projects_tpl.php';
 } elseif ($grassView==='premium') { include __DIR__.'/premium_tpl.php';
 } elseif ($grassView==='photos') { include __DIR__.'/photos_tpl.php';
 } elseif ($grassView==='index') {
@@ -25,7 +26,7 @@ if(in_array($grassView,['publication','rights','contributors','rightstask'],true
     echo '<form class="chisimba-form chisimba-form-actions" method="get" action="'.$e($this->uri([],'grassguide')).'">'.$hidden('module','grassguide').$r->field('q',['q'=>$query],200).$r->select('state',['state'=>$filter],['active','draft','reviewed','archived'],true,false,'all_states').$r->button('search','search').'</form>';
     echo '<p>'.sprintf($t('count'),count($rows),count($all)).'</p>';
     if($this->getObject('grassguidestore','grassguide')->checkedSpeciesIds($s->actor()) && $this->getObject('grassguidepremium','grassguide')->entitlement($s->actor())['premium']){
-        echo '<div class="chisimba-form-actions">'.$r->link('my_checklist','download',['action'=>'mychecklist']).'</div>';
+        echo '<div class="chisimba-form-actions">'.$r->link('my_checklist','download',['action'=>'mychecklist']).$r->link('my_projects','list',['action'=>'projects']).'</div>';
     }
     if (!$all) echo '<p>'.$t('empty').'</p>';
     echo '<div class="chisimba-story-grid">';
