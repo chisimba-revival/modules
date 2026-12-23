@@ -3,7 +3,8 @@ const phone=typeof openPhone==='function';
 const $=s=>document.querySelector(s), main=$('main'), statusBox=$('#status');
 const roles=['Participant','Lead rifle','Second rifle'];
 const species=['Elephant bull','Elephant breeding herd','Buffalo bull','Buffalo breeding herd','White rhinoceros','Black rhinoceros','Hippopotamus','Lion','Leopard'];
-const mark=i=>`<span class="mark animal-${[0,0,1,1,2,3,4,5,6][i]}" aria-hidden="true"></span>`;
+const icon=i=>`<span class="mark animal-${[0,0,1,1,2,3,4,5,6][i]}" aria-hidden="true"></span>`;
+const mark=i=>i===1||i===3?`<span class="herd" aria-hidden="true">${icon(i)}${icon(i)}${icon(i)}</span>`:icon(i);
 const structures=['Male','Female','Breeding herd','Mixed','Unknown'];
 const days=['Off','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -108,12 +109,12 @@ function render(next){
     };
   }else{
     const home=next==='home';
-    main.innerHTML=(home?`<section class="sun"><small>ELECTIVE A</small><h1>Viewing Potentially Dangerous Animals</h1><button class="gold" data-view="walk">${read('draft')?'Continue walk':'＋ Log a walk'}</button></section>`:'<h1>Field journal</h1>')+
+    main.innerHTML=(home?`<section class="sun"><h1>Viewing Potentially Dangerous Animals</h1><button class="gold" data-view="walk">${read('draft')?'Continue walk':'＋ Log a walk'}</button></section>`:'<h1>Field journal</h1>')+
     (server?summary(entries):'<p>Reconnect for your full history and totals.</p>')+
     `<div class="row"><h2>${home?'Recent walks':'All walks'}</h2>${phone?'':'<button id="retry">Sync</button>'}</div>${list||'<p>Your first walk starts here.</p>'}`+
     (!home&&walks.length?`<button id="print">Print / Save PDF</button><p>${phone?'Save a copy before changing phones.':'Includes synced walks only.'}</p>
-    <section class="paper"><h1>Elective A · Viewing Potentially Dangerous Animals</h1><h2>${esc(account.name)}</h2>
-    ${summary(walks)}<h3>Facilitator assessment</h3><p>Competent in Elective A &nbsp; Yes / No<br>Lead rifle &nbsp; Yes / No<br>Second rifle &nbsp; Yes / No</p>
+    <section class="paper"><h1>Viewing Potentially Dangerous Animals</h1><h2>${esc(account.name)}</h2>
+    ${summary(walks)}<h3>Facilitator assessment</h3><p>Competent in Viewing Potentially Dangerous Animals &nbsp; Yes / No<br>Lead rifle &nbsp; Yes / No<br>Second rifle &nbsp; Yes / No</p>
     <p>Feedback ___________________________________________</p><p class="signature">Name __________________ Signature ______________ Date __________</p>
     ${[...walks].reverse().map(w=>`<article>${report(w)}<p class="signature">Facilitator signature _______________________ Date __________</p></article>`).join('')}</section>`:'');
     if($('#print')){$('.paper details').open=true;$('#print').onclick=()=>window.print();}
@@ -124,26 +125,48 @@ function render(next){
 document.addEventListener('click',e=>{
   if(e.target.dataset.view){render(e.target.dataset.view);window.scrollTo(0,0);}
 });
+function encounterLine(a,edit=''){
+  return `<div class="encounter-line">${mark(species.indexOf(a.species))}
+    <div><strong>${esc(a.species)}</strong><br><small>${esc(a.number)} · ${esc(a.structure)} · ${esc(a.distance)} m</small></div>${edit}</div>`;
+}
+function reviewWalk(w){
+  const date=new Date(w.date+'T12:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'});
+  return `<section class="review-hero"><small>${esc(date)}</small><h2>${esc(w.area)}</h2>
+    <div>${esc(w.start)} – ${esc(w.end)} <strong>${hours(duration(w))} h</strong></div></section>
+    <article class="team"><div class="row"><strong>${esc(w.role)}</strong><span>Group of ${esc(w.size)}</span></div>
+    <dl>${[['Lead rifle',w.lead],['Second rifle',w.second],['Facilitator',w.mentor]].map(([title,name])=>`<dt>${title}</dt><dd>${esc(name)}</dd>`).join('')}</dl></article>
+    <article><h2>Encounters · ${w.animals.length}</h2>${w.animals.map(a=>encounterLine(a)).join('')||'No encounters'}</article>
+    <article><h2>Trails report</h2><div class="report">${esc(w.report)}</div></article>`;
+}
 function editor(){
   const today=new Date();
   draft=read('draft')||{date:new Date(today-today.getTimezoneOffset()*60000).toISOString().slice(0,10),animals:[]};
+  const clock=(key,title)=>{
+    const [hour,minute]=(draft[key]||'').split(':');
+    const digits=n=>Array.from({length:n},(_,i)=>String(i).padStart(2,'0'));
+    return `<div><b>${title}</b><div class="clock">
+      <select required id="${key}Hour" aria-label="${title} hour"><option value="">HH</option>${options(digits(24),hour)}</select> :
+      <select required id="${key}Minute" aria-label="${title} minute"><option value="">MM</option>${options(digits(60),minute)}</select>
+    </div></div>`;
+  };
   const field=(key,label,type='text',obj=draft)=>`<label>${label}<input required name="${key}" type="${type}" value="${esc(obj[key])}" ${type==='number'?`min="${key==='distance'?0:1}" max="${key==='size'?999:99999}"`:'maxlength="120"'}></label>`;
   const sighting=(a={})=>`<fieldset><legend>Encounter</legend>
     <div class="species">${species.map((s,i)=>`<button type="button" data-species="${i}" aria-pressed="${a.species===s}">${mark(i)}${i===6?'Hippo':s}</button>`).join('')}</div>
     <label>Species<select name="species" required><option value="">Choose species</option>${options(species,a.species)}</select></label>
     <label>Structure<select name="structure">${options(structures,a.structure||'Unknown')}</select></label>
     <div class="grid">${field('number','Animals','number',a)}${field('distance','Distance (m)','number',a)}</div>
-    <button type="button" class="remove">Remove encounter</button></fieldset>`;
+    <div class="row"><button type="button" id="saveAnimal">Save encounter</button>
+    <button type="button" id="cancelAnimal">Cancel</button></div></fieldset>`;
   main.innerHTML=`<h1>Log a walk</h1><form id="entry"><article>
-    ${field('date','Date','date')}<div class="grid">${field('start','Start','time')}${field('end','End','time')}</div>
+    ${field('date','Date','date')}<small>24-hour time</small><div class="clocks">${clock('start','Start')}${clock('end','End')}</div><output id="elapsed"></output>
     ${field('area','Area of operation')}${field('size','Group size','number')}
     ${field('lead','Lead rifle')}${field('second','Second rifle')}${field('mentor','Facilitator or mentor')}
     <label>My role<select name="role">${options(roles,draft.role)}</select></label></article>
-    <h2>Encounters</h2><div id="animals">${draft.animals.map(sighting).join('')}</div>
+    <h2>Encounters <span id="count"></span></h2><div id="saved"></div><div id="animals"></div>
     <button type="button" id="add">＋ Add encounter</button>
     <article><h2>Trails report</h2><p>Describe the route, wind, sun, terrain, vegetation and cover. Include behaviour, approach, retreat, escape routes for guests and animals, and your strengths and weaknesses.</p>
     <label>Type or use your keyboard microphone<textarea required rows="8" maxlength="8000" name="report">${esc(draft.report)}</textarea></label></article>
-    <div class="row"><button>Review walk</button><button id="discard" type="button">Discard draft</button></div></form><div id="review"></div>`;
+    <div class="row"><button id="preview">Review walk</button><button id="discard" type="button">Discard draft</button></div></form><div id="review"></div>`;
   const form=$('#entry');
   form.onchange=e=>{
     if(e.target.name!=='species')return;
@@ -154,15 +177,59 @@ function editor(){
     e.target.closest('fieldset').querySelector('[name=structure]').value=i<4?(i%2?'Breeding herd':'Male'):'Unknown';
     save();
   };
+  // Old drafts can contain extra untouched forms. Preserve any partially entered sighting.
+  const animals=draft.animals.filter(a=>a.species||a.number!==''||a.distance!==''||a.structure!=='Unknown');
+  let editing=-1;
+  function savedRows(){
+    $('#count').textContent='· '+animals.length;
+    $('#saved').innerHTML=animals.map((a,i)=>encounterLine(a,
+      `<button type="button" data-edit="${i}" ${$('#animals fieldset')?'disabled':''}>Edit</button>`)).join('');
+    $('#add').hidden=!!$('#animals fieldset')||animals.length>=100;
+  }
+  function startAnimal(index,a){
+    editing=index;
+    $('#animals').innerHTML=sighting(a);
+    if(index>=0)$('#animals fieldset').insertAdjacentHTML('beforeend','<button type="button" class="remove">Remove encounter</button>');
+    savedRows();
+  }
+  function currentAnimal(){
+    const group=$('#animals fieldset');
+    if(!group)return null;
+    return Object.fromEntries([...group.querySelectorAll('input,select')].map(el=>[el.name,el.type==='number'&&el.value!==''?Number(el.value):el.value]));
+  }
+  function updateClock(){
+    const readTime=key=>$('#'+key+'Hour').value+':'+$('#'+key+'Minute').value;
+    const start=readTime('start'),end=readTime('end');
+    const ready=start.length===5&&end.length===5;
+    const error=ready&&end<=start?'End must be later on the same day.':'';
+    $('#endHour').setCustomValidity(error);
+    $('#elapsed').textContent=error||(ready?hours(time(end)-time(start))+' h walked':'');
+    return {start,end};
+  }
   function save(){
     const {species,number,distance,structure,...fields}=Object.fromEntries(new FormData(form));
     fields.size=fields.size===''?'':Number(fields.size);
-    fields.animals=[...form.querySelectorAll('fieldset')].map(group=>Object.fromEntries([...group.querySelectorAll('input,select')].map(el=>[el.name,el.type==='number'&&el.value!==''?Number(el.value):el.value])));
-    draft=fields;
-    form.end.setCustomValidity(fields.end&&fields.end<=fields.start?'End must be later on the same day.':'');
-    try{write('draft',draft);say('Draft saved on this device');}
-    catch{say('Storage unavailable. Keep this tab open.');}
+    draft={...fields,...updateClock(),animals};
+    try{
+      write('draft',{...draft,editing,unfinished:currentAnimal()});
+      say('Draft saved on this device');
+    }catch{say('Storage unavailable. Keep this tab open.');}
   }
+  function closeAnimal(){
+    editing=-1;
+    $('#animals').replaceChildren();
+    savedRows();save();
+    if(!$('#add').hidden)$('#add').focus();
+  }
+  function finishAnimal(){
+    for(const el of document.querySelectorAll('#animals select,#animals input'))if(!el.reportValidity())return false;
+    const a=currentAnimal();
+    if(editing<0)animals.push(a);else animals[editing]=a;
+    closeAnimal();
+    return true;
+  }
+  if(draft.unfinished)startAnimal(draft.editing,draft.unfinished);else savedRows();
+  updateClock();
   form.oninput=save;
   $('#discard').onclick=()=>{
     if(confirm('Discard this unsigned walk from this device?')){
@@ -170,32 +237,46 @@ function editor(){
     }
   };
   $('#add').onclick=()=>{
-    if(draft.animals.length>=100)return;
-    $('#animals').insertAdjacentHTML('beforeend',sighting());
-    $('#animals').lastElementChild.querySelector('button').focus();
-    save();
+    if($('#animals fieldset')||animals.length>=100)return;
+    startAnimal(-1,{});
+    $('#animals button').focus();save();
   };
   form.onclick=e=>{
+    if(e.target.id==='preview'){
+      const a=currentAnimal();
+      if(editing<0&&a&&!a.species&&a.number===''&&a.distance===''&&a.structure==='Unknown')closeAnimal();
+    }
+    if(e.target.dataset.edit!==undefined){
+      const i=Number(e.target.dataset.edit);
+      startAnimal(i,animals[i]);save();
+      $('#animals fieldset').scrollIntoView({block:'start'});
+    }
+    if(e.target.id==='saveAnimal')finishAnimal();
+    if(e.target.id==='cancelAnimal')closeAnimal();
     const button=e.target.closest('[data-species]');
     if(button){
       const select=button.closest('fieldset').querySelector('[name=species]');
       select.value=species[button.dataset.species];
       select.dispatchEvent(new Event('change',{bubbles:true}));
     }
-    if(e.target.matches('.remove')&&confirm('Remove this encounter?')){e.target.closest('fieldset').remove();save();}
+    if(e.target.matches('.remove')&&confirm('Remove this encounter?')){animals.splice(editing,1);closeAnimal();}
   };
   form.onsubmit=e=>{
     e.preventDefault();save();
+    if(currentAnimal()&&!finishAnimal())return;
+    const invalid=animals.findIndex(a=>!species.includes(a.species)||!Number.isInteger(a.number)||a.number<1||a.number>99999||!Number.isInteger(a.distance)||a.distance<0||a.distance>99999);
+    if(invalid>=0){startAnimal(invalid,animals[invalid]);$('#animals fieldset').scrollIntoView();return;}
     for(const el of form.querySelectorAll('input,textarea'))if(!el.value.trim()){el.focus();return;}
     if(!form.reportValidity())return;
     if(new TextEncoder().encode(JSON.stringify(JSON.stringify(draft))).length>44000){
       say('Report too long to sync. Shorten it before signing.');window.scrollTo(0,0);return;
     }
     form.hidden=true;
-    $('#review').innerHTML=`<article>${report(draft)}<p>I, ${esc(account.name)}, confirm this record is accurate. Signing locks this walk with a local key.</p>
+    $('main h1').textContent='Review walk';
+    $('#review').innerHTML=`${reviewWalk(draft)}<article><p>I, ${esc(account.name)}, confirm this record is accurate. Signing locks this walk with a local key.</p>
     <div class="row"><button id="edit">Edit</button><button id="sign">Sign walk</button></div></article>`;
     window.scrollTo(0,0);
-    $('#edit').onclick=()=>{form.hidden=false;$('#review').replaceChildren();};
+    $('#edit').onclick=()=>{$('main h1').textContent='Log a walk';form.hidden=false;$('#review').replaceChildren();};
     $('#sign').onclick=sign;
   };
 }

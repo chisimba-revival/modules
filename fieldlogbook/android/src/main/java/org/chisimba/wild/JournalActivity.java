@@ -10,6 +10,7 @@ import android.print.PrintManager;
 import android.provider.CalendarContract;
 import android.webkit.*;
 import android.widget.Toast;
+import android.widget.FrameLayout;
 import androidx.core.content.FileProvider;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -48,12 +49,20 @@ public final class JournalActivity extends Activity {
         settings.setDomStorageEnabled(true);
         settings.setJavaScriptEnabled(true);
         journal.addJavascriptInterface(new Phone(),"WildPhone");
-        ViewCompat.setOnApplyWindowInsetsListener(journal,(v,insets)->{
+        // Fixed web controls need a smaller viewport, not padding inside WebView.
+        FrameLayout safeArea=new FrameLayout(this);
+        safeArea.addView(journal);
+        safeArea.setBackgroundColor(0xfff7f4e9);
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(getWindow(),false);
+        var controller=androidx.core.view.WindowCompat.getInsetsController(getWindow(),safeArea);
+        controller.setAppearanceLightStatusBars(true);
+        controller.setAppearanceLightNavigationBars(true);
+        ViewCompat.setOnApplyWindowInsetsListener(safeArea,(v,insets)->{
             var bars=insets.getInsets(WindowInsetsCompat.Type.systemBars()|WindowInsetsCompat.Type.displayCutout()|WindowInsetsCompat.Type.ime());
             v.setPadding(bars.left,bars.top,bars.right,bars.bottom);
-            return insets;
+            return WindowInsetsCompat.CONSUMED;
         });
-        setContentView(journal);
+        setContentView(safeArea);
         journal.loadUrl("https://appassets.androidplatform.net/assets/index.html");
     }
     @Override protected void onResume(){
@@ -83,7 +92,7 @@ public final class JournalActivity extends Activity {
         @JavascriptInterface public void printJournal(){
             runOnUiThread(()->{
                 PrintManager printer=getSystemService(PrintManager.class);
-                printer.print("Elective A",journal.createPrintDocumentAdapter("Chisimba Wild"),
+                printer.print("Viewing Potentially Dangerous Animals",journal.createPrintDocumentAdapter("Chisimba Wild"),
                     new PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4).build());
             });
         }
@@ -102,7 +111,7 @@ public final class JournalActivity extends Activity {
             File dir=new File(getCacheDir(),"exports");
             try{
                 if(!dir.isDirectory() && !dir.mkdirs())throw new IOException();
-                File file=File.createTempFile("Elective-A-",".txt",dir);
+                File file=File.createTempFile("Viewing-Potentially-Dangerous-Animals-",".txt",dir);
                 try(FileOutputStream out=new FileOutputStream(file)){
                     out.write(report.getBytes(StandardCharsets.UTF_8));
                 }
@@ -111,7 +120,7 @@ public final class JournalActivity extends Activity {
                 Uri uri=FileProvider.getUriForFile(JournalActivity.this,getPackageName()+".exports",file);
                 Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain")
                     .putExtra(Intent.EXTRA_EMAIL,new String[]{address})
-                    .putExtra(Intent.EXTRA_SUBJECT,"Chisimba Wild · Elective A")
+                    .putExtra(Intent.EXTRA_SUBJECT,"Chisimba Wild · Viewing Potentially Dangerous Animals")
                     .putExtra(Intent.EXTRA_TEXT,"My field journal is attached.")
                     .putExtra(Intent.EXTRA_STREAM,uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 launch(Intent.createChooser(send,"Send field journal"));

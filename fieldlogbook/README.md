@@ -1,4 +1,4 @@
-# Chisimba Wild · Elective A
+# Chisimba Wild · Viewing Potentially Dangerous Animals
 
 ## Android v1 · standalone
 

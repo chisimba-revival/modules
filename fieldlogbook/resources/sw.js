@@ -1,4 +1,4 @@
-const prefix='wild-'+self.registration.scope, version=prefix+'-6';
+const prefix='wild-'+self.registration.scope, version=prefix+'-7';
 const files=['../../../skins/chisimba-reborn/stylesheet.css','index.html','journal.js','wild.css','horizon.svg','animals.svg','manifest.webmanifest','icon192.png','icon512.png'];
 self.addEventListener('install',event=>event.waitUntil(caches.open(version).then(cache=>cache.addAll(files))));
 self.addEventListener('activate',event=>event.waitUntil(Promise.all([

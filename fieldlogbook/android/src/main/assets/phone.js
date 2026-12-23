@@ -33,7 +33,7 @@ function sortWalks(){
 async function openPhone(){
   const name=localStorage.getItem('wild-name');
   if(!name){
-    main.innerHTML=`<section class="sun"><small>ELECTIVE A</small><h1>Your field journal</h1></section>
+    main.innerHTML=`<section class="sun"><h1>Viewing Potentially Dangerous Animals</h1></section>
     <article><h2>Welcome to the bush</h2><p>One free calendar month, then a once-off Play purchase to keep adding walks. No automatic charge. Reading and exporting stay free.</p>
     <form><label>Your full name<input maxlength="120" required autocomplete="name"></label>
     <p>This name appears on signed walks. Your records live on this phone. Export before uninstalling.</p><button>Start journal</button></form></article>`;

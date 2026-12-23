@@ -26,7 +26,7 @@ class fielddelivery extends ChisimbaObject
             $body.='<h3>Trails report</h3><p>'.nl2br($e($w['report'])).'</p><p>Signed by '.$e($w['name']).' · '.$e($w['signed'])
                 .' · '.$e($w['reference']).'</p><p>Facilitator signature ____________________ Date __________</p>';
         }
-        $summary='<h1>Viewing Potentially Dangerous Animals</h1><p>Elective A · '.$e($walks[0]['name']).'</p>';
+        $summary='<h1>Viewing Potentially Dangerous Animals</h1><p>'.$e($walks[0]['name']).'</p>';
         foreach ($totals as $role=>$minutes) $summary.=$role.' · '.round($minutes/60,2).' h<br>';
         $summary.='<h2>'.array_sum($groups).' encounters</h2>';
         foreach ($groups as $group=>$count) $summary.=$group.' · '.$count.'<br>';
@@ -44,7 +44,7 @@ class fielddelivery extends ChisimbaObject
                 $walks=$store->journal($row['ownerid'])['walks'];
                 if (!$walks) continue;
                 $message=['to'=>$settings['email'],'from'=>$this->getObject('altconfig','config')->getSiteEmail(),
-                    'subject'=>'Chisimba Wild · Elective A','htmlbody'=>self::formatJournal($walks)];
+                    'subject'=>'Chisimba Wild · Viewing Potentially Dangerous Animals','htmlbody'=>self::formatJournal($walks)];
                 // Claim before dispatch. A transport timeout can still mean the message was accepted.
                 if (!$store->claim($row,$now->format('Y-m-d'))) continue;
                 if (!$this->getObject('mimemailservice','mail')->send($message)) $failed++;

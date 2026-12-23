@@ -56,3 +56,27 @@
 #wild .animal-6{background-position:100% center}
 @media print{#wild .mark{display:none}}
 #wild .export-copy{position:absolute;left:-10000px;width:700px}
+#wild .herd{display:inline-block;vertical-align:middle;position:relative;width:44px;height:38px}
+#wild .species .herd{width:56px;height:48px}
+#wild .herd .mark{position:absolute;top:0;left:14%;height:82%;width:72%}
+#wild .herd .mark:nth-child(n+2){width:44%;height:51%;top:49%;left:0}
+#wild .herd .mark:last-child{left:56%}
+#wild .clocks{display:grid;grid-template-columns:repeat(auto-fit,minmax(144px,1fr));gap:12px;margin:6px 0}
+#wild .clock{display:flex;align-items:baseline;gap:4px}
+#wild .clock select{min-width:0;padding:12px 4px;font-variant-numeric:tabular-nums}
+#wild #elapsed{font-weight:600;color:#934320}
+#wild .encounter-line{display:grid;grid-template-columns:44px 1fr auto;gap:10px;align-items:center;padding:12px 0;border-top:1px solid #e1dfcf}
+#wild .encounter-line small{font-size:14px;color:#435f55}
+#wild :is([data-edit],#cancelAnimal){background:#e1ebdf;color:#113b33}
+#wild #saved:not(:empty){margin-bottom:12px}
+#wild #animals fieldset{scroll-margin:12px}
+#wild :is(select,input,textarea,button){scroll-margin-bottom:96px}
+#wild .review-hero{background:linear-gradient(90deg,#113b33 35%,#113b3333),#113b33 url(horizon.svg) right center/cover;border-radius:20px;padding:20px;color:#fff}
+#wild .review-hero strong{display:inline-block;margin-left:8px;padding:3px 10px;border-radius:18px;background:#ffce78;color:#113b33}
+#wild .review-hero small{color:#ffda94;font-weight:600}
+#wild .review-hero h2{margin:8px 0 14px;max-width:76%;font-size:30px}
+#wild #review article h2{margin:0 0 12px;font-size:22px}
+#wild .team dl{display:grid;grid-template-columns:auto 1fr;gap:6px 18px;border-top:1px solid #e1dfcf;padding-top:12px;margin:12px 0 0}
+#wild .team dt{color:#52695f}
+#wild .team dd{margin:0;font-weight:600}
+@media print{#wild .herd{display:none}}
