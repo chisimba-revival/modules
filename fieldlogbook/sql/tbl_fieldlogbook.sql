@@ -1,0 +1,15 @@
+<?php
+$tablename='tbl_fieldlogbook';
+$options=['type'=>'InnoDB','charset'=>'utf8mb4','collate'=>'utf8mb4_unicode_ci'];
+$fields=[
+    'id'=>['type'=>'text','length'=>32,'notnull'=>true],
+    'ownerid'=>['type'=>'text','length'=>64,'notnull'=>true],
+    'kind'=>['type'=>'text','length'=>12,'notnull'=>true],
+    'payload'=>['type'=>'clob','notnull'=>true],
+    'revision'=>['type'=>'integer','notnull'=>true],
+    'lastday'=>['type'=>'text','length'=>10,'notnull'=>true],
+];
+$tableIndexes=[
+    'fieldlogbook_id'=>['fields'=>['id'=>[]]],
+    'fieldlogbook_owner'=>['fields'=>['ownerid'=>[],'kind'=>[]]],
+];

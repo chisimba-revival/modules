@@ -1,0 +1,37 @@
+buildscript {
+    repositories { google(); mavenCentral() }
+    dependencies { classpath 'com.android.tools.build:gradle:8.13.0' }
+}
+apply plugin: 'com.android.application'
+
+android {
+    namespace 'org.chisimba.wild'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'org.chisimba.wild'
+        minSdk 26
+        targetSdk 36
+        versionCode 1
+        versionName '1.0.0'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/journal'))
+}
+dependencies {
+    implementation 'androidx.webkit:webkit:1.14.0'
+    implementation 'androidx.core:core:1.17.0'
+    implementation 'androidx.profileinstaller:profileinstaller:1.4.0'
+    implementation 'androidx.appcompat:appcompat:1.7.1'
+    implementation 'androidx.fragment:fragment:1.8.9'
+    implementation 'androidx.activity:activity:1.11.0'
+    implementation 'com.android.billingclient:billing:9.1.0'
+}
+// Package the same journal locally. The phone never loads the hosted shell.
+tasks.register('journalAssets', Sync) {
+    from('../resources') { include 'journal.js','wild.css','horizon.svg','animals.svg' }
+    into layout.buildDirectory.dir('generated/journal')
+}
+preBuild.dependsOn journalAssets

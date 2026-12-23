@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 60" stroke="#173a34" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+<g fill="#91a99f">
+<path d="M25 14Q6-2 4 18T20 42L30 28 40 42Q58 38 56 18T35 14"/>
+<path d="M16 21Q16 8 30 8T44 21L36 37 35 48Q42 54 43 46H49Q47 62 29 55L25 37Z"/>
+<path fill="ivory" d="M23 29L26 35 16 43ZM37 29L34 35 44 43Z"/>
+<path d="M22 23h2M36 23h2"/>
+</g>
+<g transform="translate(60)" fill="#927565">
+<path d="M16 23L4 21Q5 35 17 33L19 46Q30 58 41 46L43 33Q55 35 56 21L44 23 39 12H21Z"/>
+<path fill="#463c31" d="M30 19Q25 8 16 15T4 6Q-1 29 22 22L30 25 38 22Q61 29 56 6Q53 22 44 15T30 19"/>
+<ellipse cx="30" cy="43" rx="12" ry="8" fill="#b69d85"/>
+<path d="M20 29h3M37 29h3M24 41l2 2M36 41l-2 2"/>
+</g>
+<g transform="translate(120)" fill="#9eaaa5">
+<path d="M14 21Q3 20 6 6Q18 7 19 18L28 22 38 32 52 37 54 47Q43 52 34 48L18 43 6 46 8 30Z"/>
+<path fill="ivory" d="M32 31L35 20 39 34Q48 29 51 15L49 37Z"/>
+<path d="M21 29h3M46 40h1M38 45h13"/>
+</g>
+<g transform="translate(180)" fill="#758983">
+<path d="M14 21Q3 20 6 6Q18 7 19 18L28 22 38 32 49 34 56 41 49 49 34 48 18 43 6 46 8 30Z"/>
+<path fill="ivory" d="M29 30L34 16 37 32Q47 28 50 13L48 36Z"/>
+<path d="M21 29h3M46 40h1M39 45l15-3"/>
+</g>
+<g transform="translate(240)" fill="#ae8882">
+<circle cx="12" cy="14" r="6"/><circle cx="48" cy="14" r="6"/>
+<path d="M10 34Q8 7 22 14L30 17 38 14Q52 7 50 34L43 48H17Z"/>
+<ellipse cx="30" cy="39" rx="24" ry="14" fill="#c99c90"/>
+<path d="M17 21h2M41 21h2M16 35l3 2M44 35l-3 2M13 44Q30 49 47 44"/>
+</g>
+<g transform="translate(300)">
+<path fill="#ae5c30" d="M30 3L42 8 51 9 56 27 51 41 44 39 37 52 30 57 20 48 13 39 7 42 4 25 11 9 19 8Z"/>
+<path fill="#f2b452" d="M16 23Q9 11 22 17H38Q51 11 44 23L38 40 30 46 22 40Z"/>
+<path d="M20 25l4 1M40 25l-4 1M26 32h8l-4 4Z"/>
+<path fill="none" d="M24 38L30 36 36 38"/>
+</g>
+<g transform="translate(360)" fill="#efba63">
+<path d="M11 24Q0 5 17 10L21 15H39L43 10Q60 5 49 24L45 39 30 53 15 39Z"/>
+<path d="M18 27l5 1M42 27l-5 1M26 35h8l-4 4Z"/>
+<path fill="none" d="M23 42L30 39 37 42"/>
+<path stroke-width="4" stroke-dasharray="1 7" d="M19 21H42M15 32L21 38M45 32L39 38M29 24V29"/>
+</g></svg>
