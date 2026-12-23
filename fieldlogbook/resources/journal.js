@@ -75,7 +75,7 @@ function report(w){
   <p>Lead rifle · ${esc(w.lead)}<br>Second rifle · ${esc(w.second)}<br>Facilitator · ${esc(w.mentor)}</p>
   <h3>Encounters</h3>${w.animals.map(a=>`<p>${esc(a.species)} · ${esc(a.number)} · ${esc(a.structure)} · ${esc(a.distance)} m</p>`).join('')||'No encounters'}
   <h3>Trails report</h3><p class="report">${esc(w.report)}</p>
-  ${w.signed?`<p>Signed by ${esc(w.name)} · ${esc(w.signed)}<br>${esc(w.reference||'Pending upload')}</p>`:''}`;
+  ${phone?signatureReport(w):w.signed?`<p>Signed by ${esc(w.name)} · ${esc(w.signed)}<br>${esc(w.reference||'Pending upload')}</p>`:''}`;
 }
 function render(next){
   if(phone){
@@ -88,7 +88,15 @@ function render(next){
   const walks=server?.walks||[];
   const queue=phone?[]:pending().map(e=>JSON.parse(e.data));
   const entries=[...queue,...walks.filter(w=>!queue.some(q=>q.id===w.id))];
-  const list=entries.slice(0,next==='home'?3:undefined).map(w=>`<details><summary>${esc(w.date)} · ${esc(w.area)} · ${hours(duration(w))} h ${w.reference?'✓':'↑'}</summary>${report(w)}</details>`).join('');
+  const awaiting=phone?entries.filter(w=>!w.approval&&!w.invalid):[];
+  const visible=next==='pending'?awaiting:entries.slice(0,next==='home'?3:undefined);
+  const list=visible.map(w=>`<details><summary>${esc(w.date)} · ${esc(w.area)} · ${hours(duration(w))} h
+    ${phone?(w.invalid?'Check signature':w.approval?'✓ Fully signed':'· Awaiting facilitator'):w.reference?'✓':'↑'}</summary>
+    ${phone?approvalButton(w):''}${report(w)}</details>`).join('');
+  if(next==='pending'){
+    main.innerHTML='<h1>Awaiting facilitator</h1>'+awaiting.map(w=>`<article><b>${esc(w.area)} · ${esc(w.date)}</b><p>${esc(w.mentor)} · ${hours(duration(w))} h</p>${approvalButton(w)}</article>`).join('');
+    return;
+  }
   if(next==='walk')return editor();
   if(phone&&next==='settings')return phoneSettings();
   if(next==='settings'){
@@ -110,19 +118,21 @@ function render(next){
   }else{
     const home=next==='home';
     main.innerHTML=(home?`<section class="sun"><h1>Viewing Potentially Dangerous Animals</h1><button class="gold" data-view="walk">${read('draft')?'Continue walk':'＋ Log a walk'}</button></section>`:'<h1>Field journal</h1>')+
+    (awaiting.length?`<button id="awaiting" data-view="pending">${awaiting.length} awaiting facilitator signature →</button>`:'')+
     (server?summary(entries):'<p>Reconnect for your full history and totals.</p>')+
     `<div class="row"><h2>${home?'Recent walks':'All walks'}</h2>${phone?'':'<button id="retry">Sync</button>'}</div>${list||'<p>Your first walk starts here.</p>'}`+
     (!home&&walks.length?`<button id="print">Print / Save PDF</button><p>${phone?'Save a copy before changing phones.':'Includes synced walks only.'}</p>
     <section class="paper"><h1>Viewing Potentially Dangerous Animals</h1><h2>${esc(account.name)}</h2>
     ${summary(walks)}<h3>Facilitator assessment</h3><p>Competent in Viewing Potentially Dangerous Animals &nbsp; Yes / No<br>Lead rifle &nbsp; Yes / No<br>Second rifle &nbsp; Yes / No</p>
     <p>Feedback ___________________________________________</p><p class="signature">Name __________________ Signature ______________ Date __________</p>
-    ${[...walks].reverse().map(w=>`<article>${report(w)}<p class="signature">Facilitator signature _______________________ Date __________</p></article>`).join('')}</section>`:'');
+    ${[...walks].reverse().map(w=>`<article>${report(w)}${phone&&w.approval?'':'<p class="signature">Facilitator signature _______________________ Date __________</p>'}</article>`).join('')}</section>`:'');
     if($('#print')){$('.paper details').open=true;$('#print').onclick=()=>window.print();}
   }
   if(phone)phoneJournal();
   if($('#retry'))$('#retry').onclick=()=>sync();
 }
 document.addEventListener('click',e=>{
+  if(phone&&e.target.dataset.approve)handover(server.walks.find(w=>w.id===e.target.dataset.approve));
   if(e.target.dataset.view){render(e.target.dataset.view);window.scrollTo(0,0);}
 });
 function encounterLine(a,edit=''){
@@ -274,10 +284,15 @@ function editor(){
     form.hidden=true;
     $('main h1').textContent='Review walk';
     $('#review').innerHTML=`${reviewWalk(draft)}<article><p>I, ${esc(account.name)}, confirm this record is accurate. Signing locks this walk with a local key.</p>
+    ${phone?signatureBox('Learner signature'):''}
     <div class="row"><button id="edit">Edit</button><button id="sign">Sign walk</button></div></article>`;
     window.scrollTo(0,0);
     $('#edit').onclick=()=>{$('main h1').textContent='Log a walk';form.hidden=false;$('#review').replaceChildren();};
-    $('#sign').onclick=sign;
+    const ink=phone?signaturePad():null;
+    $('#sign').onclick=()=>{
+      const mark=ink?.();
+      if(!phone||mark)sign(mark);
+    };
   };
 }
 function database(){
@@ -302,22 +317,32 @@ async function signingKey(){
   await access(pair);
   return pair;
 }
-async function sign(){
+async function sealRecord(data){
+  const pair=await signingKey();
+  const encode=buffer=>btoa(String.fromCharCode(...new Uint8Array(buffer)));
+  const key=encode(await crypto.subtle.exportKey('spki',pair.publicKey));
+  const signature=encode(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',pair.privateKey,new TextEncoder().encode(data)));
+  return {data,key,signature};
+}
+async function sign(ink){
   if(phone&&!device.writable()){render('settings');return;}
   const buttons=document.querySelectorAll('button');
   buttons.forEach(b=>b.disabled=true);
   try{
-    const pair=await signingKey(), id=crypto.randomUUID();
-    const data=JSON.stringify({...draft,...account,id,signed:new Date().toISOString()});
-    const encode=buffer=>btoa(String.fromCharCode(...new Uint8Array(buffer)));
-    const key=encode(await crypto.subtle.exportKey('spki',pair.publicKey));
-    const signature=encode(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',pair.privateKey,new TextEncoder().encode(data)));
-    if(phone)await savePhoneWalk({data,key,signature});
-    else write('queue:'+id,{data,key,signature});
+    const id=crypto.randomUUID();
+    const envelope=await sealRecord(JSON.stringify({...draft,...account,id,ink,signed:new Date().toISOString()}));
+    if(phone)await savePhoneWalk(envelope);
+    else write('queue:'+id,envelope);
     localStorage.removeItem(local('draft'));
     render('journal');
     window.scrollTo(0,0);
-    if(phone){say('Signed and saved on this phone.');return;}
+    if(phone){
+      say('Walk signed. Hand over your phone now or collect the signature later.');
+      main.insertAdjacentHTML('afterbegin',`<article class="handoff">${approvalButton(server.walks.find(w=>w.id===id))}
+        <button id="later">Later</button></article>`);
+      $('#later').onclick=()=>render('journal');
+      return;
+    }
     say('Signed on device · pending sync');
     await sync();
   }catch{say('Could not finish signing. Check browser storage and HTTPS. Review Journal before retrying.');}

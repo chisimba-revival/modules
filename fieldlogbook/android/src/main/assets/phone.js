@@ -50,7 +50,7 @@ async function openPhone(){
   try{
     records=await openRecords();
     const saved=await recordRequest(store=>store.getAll());
-    server={walks:saved.map(item=>({...JSON.parse(item.data),reference:item.reference})),settings:read('settings')||{email:'',day:0}};
+    server={walks:await Promise.all(saved.map(verifiedWalk)),settings:read('settings')||{email:'',day:0}};
     sortWalks();
     render('home');
   }catch{say('Device storage unavailable. Restart the app without clearing data.');}
@@ -102,12 +102,16 @@ function phoneJournal(){
   $('#print').insertAdjacentHTML('afterend',' <button id="email">Email journal</button>');
   $('#email').onclick=()=>{
     if(!server.settings.email){render('settings');$('#profile').elements.email.focus();say('Save a recipient before emailing your journal.');return;}
-    // Use the printed report, never live controls, as a plain text attachment.
+    if(!confirm('Share all walks, feedback and signatures with '+server.settings.email+'?'))return;
     const paper=$('.paper').cloneNode(true);
-    paper.className='export-copy';
-    document.body.append(paper);
-    const content=paper.innerText;
-    paper.remove();
+    paper.querySelectorAll('.mark,.herd').forEach(el=>el.remove());
+    const content=`<!doctype html><html lang="en"><meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      <title>Viewing Potentially Dangerous Animals</title>
+      <style>body{font:16px/1.5 system-ui;color:#113b33;max-width:760px;margin:auto;padding:20px;overflow-wrap:anywhere}
+      article{border-top:2px solid #113b33;break-before:page} .report{white-space:pre-wrap}
+      img{display:block;width:220px;max-width:100%}.signed-block{break-inside:avoid;margin:20px 0}
+      strong{margin:0 10px}</style><body>${paper.innerHTML}</body></html>`;
     device.email(server.settings.email,content);
   };
 }

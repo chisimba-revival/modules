@@ -11,9 +11,24 @@ or clear storage and records are lost, even when the purchase is restored.
 
 Use Settings to configure a recipient and add a weekly 17:00 event in the
 device calendar. Save the event and choose its notification there. Edit or
-cancel it in Calendar. Journal opens the Android share sheet with a plain-text
+cancel it in Calendar. Journal opens the Android share sheet with a self-contained HTML
 attachment. Select a mail app, verify the address and send. Save PDF through
 Android Print. Neither action sends data to Chisimba.
+
+### Two signatures on one device
+
+Sign the reviewed walk with a finger or stylus. Select Facilitator sign-off
+immediately or return via the pending count. The facilitator reviews just that
+walk, confirms their name, optionally writes feedback and signs. This screen
+hides navigation for convenience, not as a security lock. Stay with the device.
+The original signed data stays unchanged. A second device signature binds
+feedback, name, time and ink to its digest. Both records are checked on load.
+A device signature checks integrity against a locally supplied key. It cannot
+independently identify the people signing. Pre-1.0.2 walks retain the original
+device signature and can receive approval without retroactive learner ink.
+PDFs and HTML attachments include the available handwriting. Treat exports
+as sensitive. A future connected course could use authenticated facilitator
+approval from another device against the exact learner-signed version.
 
 ### Build and distribution
 

@@ -1,6 +1,6 @@
 #wild{margin:auto;max-width:840px;background:#f7f4e9;color:#113b33;font:16px/1.5 system-ui;padding:0 16px 110px;overflow-wrap:anywhere}
 #wild *{box-sizing:border-box}
-#wild [hidden]{display:none}
+#wild [hidden]{display:none!important}
 #wild :is(header,nav,.row){display:flex;align-items:center;justify-content:space-between;gap:8px}
 #wild header{padding:16px 0;letter-spacing:2px}
 #wild em{font:italic 28px Georgia;color:#a54221;letter-spacing:0}
@@ -80,3 +80,12 @@
 #wild .team dt{color:#52695f}
 #wild .team dd{margin:0;font-weight:600}
 @media print{#wild .herd{display:none}}
+#wild .ink canvas{display:block;background:white;border:1px dashed #62837b;border-radius:12px;width:100%;touch-action:none;user-select:none}
+#wild .ink small{display:block;margin:6px 0 16px}
+#wild :is(#clearInk,#later){background:transparent;color:#934320;text-decoration:underline}
+#wild #awaiting{margin-top:16px;background:#ffe0a1;color:#503515;width:100%}
+#wild .confirmed{color:#186450;font-weight:600}
+#wild .signed-block{margin:16px 0;break-inside:avoid}
+#wild .signature-image{display:block;width:220px;max-width:100%}
+#wild [data-approve]{margin:12px 0}
+#wild .handoff{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-around}

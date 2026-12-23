@@ -111,14 +111,14 @@ public final class JournalActivity extends Activity {
             File dir=new File(getCacheDir(),"exports");
             try{
                 if(!dir.isDirectory() && !dir.mkdirs())throw new IOException();
-                File file=File.createTempFile("Viewing-Potentially-Dangerous-Animals-",".txt",dir);
+                File file=File.createTempFile("Viewing-Potentially-Dangerous-Animals-",".html",dir);
                 try(FileOutputStream out=new FileOutputStream(file)){
                     out.write(report.getBytes(StandardCharsets.UTF_8));
                 }
                 File[] files=dir.listFiles();
                 if(files!=null)for(File old:files)if(old.lastModified()<System.currentTimeMillis()-86400000L)old.delete();
                 Uri uri=FileProvider.getUriForFile(JournalActivity.this,getPackageName()+".exports",file);
-                Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain")
+                Intent send=new Intent(Intent.ACTION_SEND).setType("text/html")
                     .putExtra(Intent.EXTRA_EMAIL,new String[]{address})
                     .putExtra(Intent.EXTRA_SUBJECT,"Chisimba Wild · Viewing Potentially Dangerous Animals")
                     .putExtra(Intent.EXTRA_TEXT,"My field journal is attached.")
