@@ -76,7 +76,7 @@ foreach(['youtube','image',''] as $kind){
     $c=new grassguide(); $template=$c->dispatch(); ob_start();$c->render($template);$formHtml=ob_get_clean();
     ggCheck(!preg_match('/mod_grassguide_[a-z_]+/',$formHtml),'All media form strings registered');
     ggCheck(str_contains($formHtml,'name="video_link"')===($kind==='youtube') && str_contains($formHtml,'name="source_url"')===($kind==='image'),'Separate media forms');
-    if($kind==='youtube') ggCheck(str_contains($formHtml,'Video caption shown in the app')&&str_contains($formHtml,'name="orientation"')&&!str_contains($formHtml,'name="licence"'),'Premium link needs no photo licence');
+    if($kind==='youtube') ggCheck(str_contains($formHtml,'name="video_audience"')&&str_contains($formHtml,'Video caption shown in the app')&&str_contains($formHtml,'name="orientation"')&&!str_contains($formHtml,'name="licence"'),'Premium link needs no photo licence');
     if($kind==='') ggCheck(str_contains($formHtml,'Add YouTube video')&&str_contains($formHtml,'Link a photo'),'Legacy URL offers both paths');
 }
 $_GET=['action'=>'edit','id'=>$complete['id']];

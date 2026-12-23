@@ -80,7 +80,8 @@ class grassguideinput extends ChisimbaObject
     {
         $data = [];
         if (($input['kind'] ?? '') === 'youtube') {
-            $input['audience']='premium';
+            // Older forms stored a photo audience even though all video links were private.
+            $input['audience']=$data['video_audience']=self::choice($input+['video_audience'=>'premium'],'video_audience',['premium','everyone'],false);
             $data['orientation']=self::choice($input,'orientation',['portrait','landscape','square']);
             if (array_key_exists('video_link',$input)) {
                 $input['youtube_id']=self::videoId(self::text($input,'video_link',1500));

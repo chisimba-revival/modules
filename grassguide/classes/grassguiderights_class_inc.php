@@ -195,8 +195,13 @@ class grassguiderights extends ChisimbaObject
             $out['taxonomy_status']=$s['_taxonomy']['status']??'unresolved';
             if(!empty($s['_taxonomy']['regional_treatment']))$out['regional_taxonomy']=array_intersect_key($s['_taxonomy']['regional_treatment'],array_flip(['note','source','source_url','powo_name','powo_id','related']));
             $out['gbif_taxon_key']=$this->store()->matchedGbifKey($s['id'],$s['scientific_name']);
-            foreach($inventory['media'][$s['id']] as $m){if(!$premium&&(($m['audience']??'everyone')==='premium'||$m['kind']==='youtube'))continue;$item=$map['media:'.$m['id']];if(!($premium&&$m['kind']==='youtube'&&$item['task']['decision']!=='exclude')&&!self::eligible($item,$mode)){$omitted['media']++;continue;}
-                $data=$item['content'];$data['audience']=$m['kind']==='youtube'?'premium':($m['audience']??'everyone');if(!empty($m['_file_id'])&&$data['audience']==='premium')$data['premium_media_id']=$m['id'];if($item['task']['decision']==='commercial_permission'&&!$item['stale']){$data['original_licence']=$data['licence'];$data['licence']='permission';$data['permission_credit']=$item['task']['public_credit'];}if(isset($m['_inat']))$data['identification']=$m['_inat'];if($m['id']===($s['representative_image']??'')&&$m['kind']==='image')array_unshift($out['media'],$data);else $out['media'][]=$data;
+            foreach($inventory['media'][$s['id']] as $m){
+                $video=$m['kind']==='youtube';
+                $audience=$video?(($m['video_audience']??'')==='everyone'?'everyone':'premium'):($m['audience']??'everyone');
+                if(!$premium && $audience==='premium')continue;
+                $item=$map['media:'.$m['id']];
+                if($video ? $item['task']['decision']==='exclude' : !self::eligible($item,$mode)){$omitted['media']++;continue;}
+                $data=$item['content'];$data['audience']=$audience;if(!empty($m['_file_id'])&&$data['audience']==='premium')$data['premium_media_id']=$m['id'];if($item['task']['decision']==='commercial_permission'&&!$item['stale']){$data['original_licence']=$data['licence'];$data['licence']='permission';$data['permission_credit']=$item['task']['public_credit'];}if(isset($m['_inat']))$data['identification']=$m['_inat'];if($m['id']===($s['representative_image']??'')&&$m['kind']==='image')array_unshift($out['media'],$data);else $out['media'][]=$data;
             }
             $result[]=$out;
         }
