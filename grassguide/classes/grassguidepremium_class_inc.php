@@ -196,4 +196,25 @@ class grassguidepremium extends ChisimbaObject
         catch(DomainException $e){return ['status'=>403,'headers'=>$headers,'body'=>'{"error":"unavailable"}'];}
         return ['status'=>200,'headers'=>$headers,'body'=>json_encode($data,JSON_THROW_ON_ERROR)];
     }
+    public function observationResponse(string $method,string $key,string $body): array
+    {
+        $headers=['Content-Type'=>'application/json; charset=UTF-8','Cache-Control'=>'no-store','Access-Control-Allow-Origin'=>'*','X-Content-Type-Options'=>'nosniff'];
+        $reply=static fn($code,$text)=>['status'=>$code,'headers'=>$headers,'body'=>$text];
+        if($method==='OPTIONS')return ['status'=>204,'headers'=>$headers+['Access-Control-Allow-Methods'=>'POST, OPTIONS','Access-Control-Allow-Headers'=>'X-API-Key, Content-Type'],'body'=>''];
+        if($method!=='POST')return $reply(405,'{}');
+        $auth=$this->response('GET',$key);
+        if($auth['status']!==200)return $auth;
+        $account=json_decode($auth['body'],true);
+        if(empty($account['premium'])||empty($account['user_id']))return $reply(403,'{}');
+        try{
+            if(strlen($body)>8192)throw new DomainException('invalid');
+            $input=json_decode($body,true,8,JSON_THROW_ON_ERROR);
+            if(!is_array($input)||array_diff(array_keys($input),['species_id','observation']))throw new DomainException('invalid');
+            $species=grassguideinput::text($input,'species_id',32,true);
+            if(!preg_match('/^[a-f0-9]{32}$/D',$species))throw new DomainException('invalid');
+            $text=grassguideinput::text($input,'observation',1000,true);
+            $this->getObject('grassguidestore','grassguide')->submitObservation($account['user_id'],$species,$text);
+            return $reply(200,'{"ok":true}');
+        }catch(DomainException|JsonException $e){return $reply($e->getMessage()==='limit'?429:422,'{}');}
+    }
 }

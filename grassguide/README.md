@@ -611,3 +611,20 @@ Compatibility uses the same permission decisions as the Premium export, includin
 current explicit grants. Species link to editing and iNaturalist. Publication
 policy is now a separate administrator page (`action=publication`); report filters
 never submit a policy change.
+
+### Field card review pilot
+
+Run from the module directory. The default enrichment worker stays unchanged.
+Use a public catalogue export, never an editorial backup.
+
+    php scripts/field_cards.php --packet "Eragrostis lehmanniana" "Eragrostis curvula" < catalogue.json
+
+For offline review, add a top-level checks array to the catalogue input with
+text, quote and peer_quote strings per item. Use an empty peer_quote for a
+single-species check. Run the same command with --review. The separate
+--generate mode runs inside an installed Chisimba tree, uses the filtered
+catalogue and makes one potentially billable request to the shared AI service.
+There is no automatic retry or write. Keep drafts private. Verify taxon,
+regional fit, actual support for each claim, attribution and licensing before
+editing Key features. Quote matching alone cannot establish botanical accuracy.
+Use one line per approved check, at most four. Test with php tests/test_field_cards.php.

@@ -1,0 +1,29 @@
+{
+  "Eragrostis lehmanniana": {
+    "head": "open panicle",
+    "whorls": "none",
+    "note": "The panicle is open. Primary branches do not form whorls. Lower stems sometimes root at the nodes.",
+    "url": "https://www.zimbabweflora.co.zw/speciesdata/species.php?species_id=104980",
+    "citation": "Flora of Zimbabwe, Eragrostis lehmanniana"
+  },
+  "Eragrostis ciliaris": {
+    "note": "The spikelets look fluffy because spreading hairs on the paleas project over the florets.",
+    "url": "https://powo.science.kew.org/taxon/urn:lsid:ipni.org:names:1156566-2/general-information",
+    "citation": "Kew POWO, Eragrostis ciliaris, general information"
+  },
+  "Eragrostis superba": {
+    "head": "open or contracted panicle",
+    "note": "The panicle can be open or contracted. Look for large flattened spikelets with jagged edges. Each mature spikelet drops whole.",
+    "url": "https://pza.sanbi.org/eragrostis-superba",
+    "citation": "SANBI PlantZAfrica, Eragrostis superba"
+  },
+  "Eragrostis viscosa": {
+    "note": "When flowering, look for a profusion of pinkish seed heads. Colour alone is not an exclusion test.",
+    "lead_terms": [
+      "pink",
+      "profusion|abundan|many|mass|numerous|plentiful"
+    ],
+    "citation": "Derek Keats, Lowveld field observation. Supporting colour record, SANBI PRE0959498-0",
+    "url": "https://biodiversityadvisor.sanbi.org/occurrence/detail?barcodeId=PRE0959498-0&botanicalrecordid=450A36D4-01F9-40CC-9B68-1AD748930F29&id=747d98f5-8542-4316-94d5-81ead10c3a96&index=bodatsa_20260331"
+  }
+}

@@ -40,6 +40,7 @@ class grassguideservice extends ChisimbaObject
         $revision=$this->identity($id,$input['revision'] ?? '');
         $data=grassguideinput::species($input);
         $old=$this->one($id);
+        if($old && !array_key_exists('expert_guidance',$input))$data['expert_guidance']=$old['expert_guidance']??'';
         if(!empty($old['_merged_into']))throw new DomainException('conflict');
         $cover=grassguideinput::text($input+['representative_image'=>$old['representative_image']??''],'representative_image',32);
         if($cover!==''&&$cover!==($old['representative_image']??'')){
@@ -146,4 +147,19 @@ class grassguideservice extends ChisimbaObject
     public function queueEnrichment(): int { $this->guard(); $this->getObject('grassguideproviders','grassguide'); return $this->store()->queueEnrichment(); }
     public function enrichmentJobs(?string $species=null): array { $this->guard(); return $this->store()->enrichmentJobs($species); }
     public function enrichmentErrors(): array { $this->guard(); return $this->store()->enrichmentErrors(); }
+    public function observations(): array
+    {
+        $this->guard();
+        return $this->store()->pendingObservations();
+    }
+    public function decideObservation(array $input): void
+    {
+        $this->guard();
+        $species=grassguideinput::text($input,'species_id',32,true);
+        $revision=$this->identity($species,$input['revision']??'');
+        $id=grassguideinput::text($input,'id',64,true);
+        $action=grassguideinput::choice($input,'decision',['accept','dismiss'],false);
+        $guidance=$action==='accept'?grassguideinput::text($input,'expert_guidance',2000,true):'';
+        $this->store()->decideObservation($id,$species,$action,$revision,$guidance,$this->actor());
+    }
 }

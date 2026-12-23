@@ -419,4 +419,40 @@ class grassguidestore extends dbTable
             $this->executeExactPrepared('UPDATE tbl_grassguide_jobs SET status=?,result_json=?,last_error=\'\',updated_at=? WHERE id=?',[$result['matched']?'done':'unmatched',json_encode($result,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),gmdate('Y-m-d H:i:s'),$job['id']]);
         });
     }
+    public function submitObservation(string $sender,string $species,string $text): void
+    {
+        $this->transactionWithSavepoint(function() use($sender,$species,$text){
+            $row=$this->one($species);
+            if(!$row||json_decode($row['payload'],true,32,JSON_THROW_ON_ERROR)['state']==='archived')throw new DomainException('invalid');
+            $day=gmdate('Y-m-d');
+            $author=hash('sha256','grass-tip:'.$day.':'.$sender);
+            $id=hash('sha256',$author.$species.$text);
+            if($this->selectExactPrepared('SELECT id FROM tbl_grassguide_observations WHERE id=?',[$id]))return;
+            $n=$this->selectExactPrepared('SELECT COUNT(*) AS n FROM tbl_grassguide_observations WHERE submitter=?',[$author])[0];
+            if((int)$n['n']>=30)throw new DomainException('limit');
+            $this->executeExactPrepared('INSERT INTO tbl_grassguide_observations (id,species_id,submitter,observation,status,created_at) VALUES (?,?,?,?,?,?)',
+                [$id,$species,$author,$text,'pending',gmdate('Y-m-d H:i:s')]);
+        });
+    }
+    public function pendingObservations(): array
+    {
+        return $this->selectExactPrepared("SELECT o.id,o.species_id,o.observation,o.created_at,s.scientific_name FROM tbl_grassguide_observations o JOIN tbl_grassguide_species s ON s.id=o.species_id WHERE o.status='pending' ORDER BY o.created_at,o.id LIMIT 100");
+    }
+    public function decideObservation(string $id,string $species,string $action,int $revision,string $guidance,string $actor): void
+    {
+        $this->transactionWithSavepoint(function() use($id,$species,$action,$revision,$guidance,$actor){
+            $affected=$this->executeExactPrepared("UPDATE tbl_grassguide_observations SET status=?,observation='' WHERE id=? AND species_id=? AND status='pending'",[$action,$id,$species]);
+            if($affected!==1)throw new DomainException('conflict');
+            if($action==='accept'){
+                $row=$this->one($species);
+                if(!$row||(int)$row['revision']!==$revision)throw new DomainException('conflict');
+                $data=json_decode($row['payload'],true,32,JSON_THROW_ON_ERROR);
+                if($data['state']==='archived')throw new DomainException('conflict');
+                $data['expert_guidance']=$guidance;
+                $data['_manual_fields']['expert_guidance']=true;
+                $this->writeSpecies($species,$revision,$data,$actor);
+            }
+            $this->audit($species,$actor,'observation_'.$action,['observation_id'=>$id]);
+        });
+    }
 }

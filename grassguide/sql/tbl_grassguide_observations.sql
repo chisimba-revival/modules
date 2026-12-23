@@ -1,0 +1,16 @@
+<?php
+$tablename='tbl_grassguide_observations';
+$options=['type'=>'InnoDB','charset'=>'utf8mb4','collate'=>'utf8mb4_unicode_ci'];
+$fields=[
+    'id'=>['type'=>'text','length'=>64,'notnull'=>true],
+    'species_id'=>['type'=>'text','length'=>32,'notnull'=>true],
+    'submitter'=>['type'=>'text','length'=>64,'notnull'=>true],
+    'observation'=>['type'=>'text','length'=>1000,'notnull'=>true],
+    'status'=>['type'=>'text','length'=>12,'notnull'=>true],
+    'created_at'=>['type'=>'timestamp','notnull'=>true]
+];
+$tableIndexes=[
+    'gg_observation_id'=>['fields'=>['id'=>[]],'unique'=>true],
+    'gg_observation_queue'=>['fields'=>['status'=>[],'created_at'=>[]]],
+    'gg_observation_sender'=>['fields'=>['submitter'=>[],'created_at'=>[]]]
+];

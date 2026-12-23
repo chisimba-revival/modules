@@ -8,7 +8,7 @@ $start=function($action,$id,$revision) use($hidden,$grassCsrf,$e) {
     return '<form class="chisimba-form chisimba-flow" method="post" enctype="multipart/form-data" data-grass-form action="'.$e($this->uri(['action'=>$action],'grassguide')).'">'.$hidden('id',$id).$hidden('revision',$revision).$hidden('csrf_token',$grassCsrf).'<p data-save-status role="status" aria-live="polite"></p>';
 };
 echo '<div class="chisimba-publishing-layout"><main class="chisimba-flow"><header><h1>'.$t('title').'</h1><p>'.$t('intro').'</p><nav class="chisimba-form-actions chisimba-form-actions--equal" aria-label="'.$t('navigation').'">';
-echo $r->link('catalogue','list',['action'=>'index']).$r->link('setup','settings',['action'=>'setup']).$r->link('rights','shield',['action'=>'rights']).$r->link('photo_report','image',['action'=>'photoreport']).$r->link('new_species','plus',['action'=>'edit']).$r->link('premium_access','check',['action'=>'premium']).$r->link('app_messages','mail',['action'=>'messages']);
+echo $r->link('catalogue','list',['action'=>'index']).$r->link('setup','settings',['action'=>'setup']).$r->link('rights','shield',['action'=>'rights']).$r->link('photo_report','image',['action'=>'photoreport']).$r->link('new_species','plus',['action'=>'edit']).$r->link('premium_access','check',['action'=>'premium']).$r->link('observations','list',['action'=>'observations']).$r->link('app_messages','mail',['action'=>'messages']);
 echo $this->getObject('contextualhelp','help')->show('grassguide','administration',true).'</nav></header>';
 if ($grassError!=='') echo '<p role="alert">'.$t($grassError).'</p>';
 if ($grassQueued) echo '<p role="status" data-grass-notice>'.$t('permission_queued').'</p>';
@@ -16,6 +16,7 @@ if ($grassSaved) echo '<p role="status" data-grass-notice>'.$t('saved').'</p>';
 if(in_array($grassView,['publication','rights','contributors','rightstask'],true)) { include __DIR__.'/rights_tpl.php';
 } elseif ($grassView==='photoreport') { include __DIR__.'/photoreport_tpl.php';
 } elseif ($grassView==='messages') { include __DIR__.'/messages_tpl.php';
+} elseif ($grassView==='observations') { include __DIR__.'/observations_tpl.php';
 } elseif ($grassView==='projects') { include __DIR__.'/projects_tpl.php';
 } elseif ($grassView==='premium') { include __DIR__.'/premium_tpl.php';
 } elseif ($grassView==='photos') { include __DIR__.'/photos_tpl.php';
@@ -87,6 +88,7 @@ if(in_array($grassView,['publication','rights','contributors','rightstask'],true
     foreach (['genus'=>100,'epithet'=>100,'authority'=>250,'common_name'=>200] as $key=>$max) echo $r->field($key,$d,$max,in_array($key,['genus','epithet'],true));
     echo '</div>'.$r->field('other_names',$d,1500,false,true).$r->field('synonyms',$d,3000,false,true).'<p>'.$t('names_help').'</p>'.$saveActions().'</fieldset>';
     echo '<fieldset class="chisimba-form-card chisimba-form-card--wide"><legend>'.$t('identification').'</legend>';
+    echo $r->field('expert_guidance',$d,2000,false,true).'<p>'.$t('expert_guidance_help').'</p>';
     foreach (['key_features'=>2000,'diagnostic'=>12000,'description'=>12000,'similar'=>6000,'habitat'=>6000] as $key=>$max) echo $r->field($key,$d,$max,false,true);
     echo '<fieldset><legend>'.$t('heads').'</legend>';
     foreach (grassguideinput::HEADS as $value) echo '<label class="chisimba-choice"><input type="checkbox" name="heads[]" value="'.$value.'"'.(is_array($d['heads'] ?? null) && in_array($value,$d['heads'],true)?' checked':'').'> '.$t($value).'</label>';
