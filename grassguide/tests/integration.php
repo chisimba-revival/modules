@@ -47,6 +47,13 @@ $bad=$media; $bad['licence']='permission'; ggReject(fn()=>grassguideinput::media
 $bad=$media; $bad['kind']='youtube'; $bad['youtube_id']='bad'; ggReject(fn()=>grassguideinput::media($bad),'invalid_video');
 $video=$media; $video['kind']='youtube'; $video['youtube_id']='abcdefghijk'; $video['licence']='YouTube'; $video['image_url']='';
 ggCheck($service->saveMedia($complete['id'],bin2hex(random_bytes(16)),$video)['youtube_id']==='abcdefghijk','Video reference');
+$clip=['kind'=>'youtube','role'=>'other','state'=>'active','creator'=>'Example','caption'=>'Grass habit','orientation'=>'portrait'];
+foreach(['https://youtu.be/abcdef12345?si=test','https://www.youtube.com/watch?list=1&v=abcdef12345','https://youtube.com/shorts/abcdef12345','abcdef12345'] as $url){
+    $parsed=grassguideinput::media($clip+['video_link'=>$url,'audience'=>'everyone']);
+    ggCheck($parsed['source_url']==='https://www.youtube.com/watch?v=abcdef12345' && $parsed['youtube_id']==='abcdef12345' && $parsed['audience']==='premium' && $parsed['licence']==='YouTube' && $parsed['orientation']==='portrait' && $parsed['caption']==='Grass habit','Single Premium video link');
+}
+foreach(['https://youtube.com.example/watch?v=abcdef12345','https://youtu.be/short',''] as $badLink)ggReject(fn()=>grassguideinput::media($clip+['video_link'=>$badLink]),'invalid_video');
+ggReject(fn()=>grassguideinput::media(array_replace($clip,['orientation'=>'sideways','video_link'=>'abcdef12345'])),'invalid');
 // Failure after the row update must roll back the row as well as its audit.
 $before=$service->one($complete['id']);
 $store->executeExactPrepared("CREATE TRIGGER grassguide_fail_audit BEFORE INSERT ON tbl_grassguide_audit FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='fixture'");
@@ -64,6 +71,15 @@ $_GET=['action'=>'edit','id'=>$complete['id']]; $_POST=[]; $_SERVER['REQUEST_MET
 $c=new grassguide(); $template=$c->dispatch(); ob_start();$c->render($template);$html=ob_get_clean();
 ggCheck(!str_contains($html,'<script>alert(1)</script>') && str_contains($html,'&lt;script&gt;alert(1)&lt;/script&gt;'),'Output escaped');
 ggCheck(!preg_match('/mod_grassguide_[a-z_]+/',$html),'All visible editor strings registered');
+foreach(['youtube','image',''] as $kind){
+    $_GET=['action'=>'media','species_id'=>$complete['id'],'kind'=>$kind];
+    $c=new grassguide(); $template=$c->dispatch(); ob_start();$c->render($template);$formHtml=ob_get_clean();
+    ggCheck(!preg_match('/mod_grassguide_[a-z_]+/',$formHtml),'All media form strings registered');
+    ggCheck(str_contains($formHtml,'name="video_link"')===($kind==='youtube') && str_contains($formHtml,'name="source_url"')===($kind==='image'),'Separate media forms');
+    if($kind==='youtube') ggCheck(str_contains($formHtml,'Video caption shown in the app')&&str_contains($formHtml,'name="orientation"')&&!str_contains($formHtml,'name="licence"'),'Premium link needs no photo licence');
+    if($kind==='') ggCheck(str_contains($formHtml,'Add YouTube video')&&str_contains($formHtml,'Link a photo'),'Legacy URL offers both paths');
+}
+$_GET=['action'=>'edit','id'=>$complete['id']];
 $user->admin=false; http_response_code(200); $c=new grassguide(); ggCheck($c->dispatch()==='denied_tpl.php' && http_response_code()===403,'Controller denies revoked admin');
 ggCheck($GLOBALS['objects']['helpcontent']->getTopic('administration')===null,'Help permission enforced');
 $user->admin=true;

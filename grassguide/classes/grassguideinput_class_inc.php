@@ -65,9 +65,29 @@ class grassguideinput extends ChisimbaObject
         return $data;
     }
 
+    private static function videoId(string $link): string
+    {
+        if (preg_match('/^[a-zA-Z0-9_-]{11}$/D', $link)) return $link;
+        if (preg_match('~^https://(?:youtu\.be/|(?:(?:www|m|music)\.)?youtube\.com/(?:shorts|embed|live)/)([a-zA-Z0-9_-]{11})/?(?:[?#].*)?$~iD', $link, $match)) return $match[1];
+        if (preg_match('~^https://(?:(?:www|m|music)\.)?youtube\.com/watch[?]([^#]+)~i', $link, $match)) {
+            parse_str($match[1], $params);
+            if (is_string($params['v'] ?? null) && preg_match('/^[a-zA-Z0-9_-]{11}$/D', $params['v'])) return $params['v'];
+        }
+        throw new DomainException('invalid_video');
+    }
+
     public static function media(array $input): array
     {
         $data = [];
+        if (($input['kind'] ?? '') === 'youtube') {
+            $input['audience']='premium';
+            $data['orientation']=self::choice($input,'orientation',['portrait','landscape','square']);
+            if (array_key_exists('video_link',$input)) {
+                $input['youtube_id']=self::videoId(self::text($input,'video_link',1500));
+                $input['source_url']='https://www.youtube.com/watch?v='.$input['youtube_id'];
+                $input['licence']='YouTube';
+            }
+        }
         $data['audience']=self::choice($input+['audience'=>'everyone'],'audience',['everyone','premium'],false);
         $data['kind'] = self::choice($input, 'kind', ['image','youtube'], false);
         $data['role'] = self::choice($input, 'role', self::ROLES, false);

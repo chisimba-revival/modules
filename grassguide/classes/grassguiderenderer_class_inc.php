@@ -37,7 +37,7 @@ class grassguiderenderer extends ChisimbaObject
     public function text(string $key): string { return html_entity_decode($this->getObject('language','language')->code2Txt('mod_grassguide_'.$key,'grassguide'),ENT_QUOTES | ENT_HTML5,'UTF-8'); }
     public function link(string $key, string $icon, array $params): string { return '<a class="button" href="'.self::escape($this->uri($params,'grassguide')).'">'.$this->getObject('iconservice','ui')->render($icon,['decorative'=>true]).'<span>'.self::escape($this->text($key)).'</span></a>'; }
     public function button(string $key, string $icon): string { return '<button class="button" type="submit">'.$this->getObject('iconservice','ui')->render($icon,['decorative'=>true]).'<span>'.self::escape($this->text($key)).'</span></button>'; }
-    public function field(string $key, array $data, int $max, bool $required = false, bool $multiline = false): string
+    public function field(string $key, array $data, int $max, bool $required = false, bool $multiline = false, ?string $label = null): string
     {
         $e=[self::class,'escape']; $attributes=' id="gg-'.$key.'" name="'.$key.'" maxlength="'.$max.'"'.($required?' required':'');
         $control=$multiline?'<textarea'.$attributes.' rows="4">'.$e($data[$key] ?? '').'</textarea>':'<input type="text"'.$attributes.' value="'.$e($data[$key] ?? '').'">';
@@ -45,7 +45,7 @@ class grassguiderenderer extends ChisimbaObject
         if(in_array($key,['expert_guidance','similar','habitat','ecology_source','caption','captions'],true)){
             $format='<div class="chisimba-stack" data-botanical-editor data-botanical-names="'.$e(json_encode($this->names(),JSON_THROW_ON_ERROR)).'"><div class="chisimba-form-actions"><button type="button" class="button" hidden data-italic-target="gg-'.$key.'">'.$this->getObject('iconservice','ui')->render('pencil',['decorative'=>true]).'<span>'.$e($this->text('italic_selection')).'</span></button></div><p class="chisimba-help-text">'.$e($this->text('italic_help')).'</p><div class="chisimba-prose" data-botanical-preview aria-label="'.$e($this->text('format_preview')).'">'.nl2br($this->botanical($data[$key]??'')).'</div></div>';
         }
-        return '<div class="chisimba-form-field"><label for="gg-'.$key.'">'.$e($this->text($key)).($required?' *':'').'</label>'.$control.$format.$this->provenance($key,$data).'</div>';
+        return '<div class="chisimba-form-field"><label for="gg-'.$key.'">'.$e($this->text($label ?? $key)).($required?' *':'').'</label>'.$control.$format.$this->provenance($key,$data).'</div>';
     }
     public function select(string $key, array $data, array $choices, bool $optional = true, bool $literal = false, string $emptyLabel = 'unknown'): string
     {
