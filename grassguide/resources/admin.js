@@ -3,6 +3,27 @@
     'use strict';
     const labels = document.getElementById('grassguide-labels');
     if (!labels) return;
+    document.querySelectorAll('[data-photo-filters]').forEach(filters => {
+        const search = filters.querySelector('input'), filter = filters.querySelector('select');
+        const rows = document.querySelectorAll('[data-photo-row]');
+        const count = document.querySelector('[data-photo-results]');
+        const update = () => {
+            const query = search.value.trim().toLowerCase();
+            let shown = 0;
+            for (const row of rows) {
+                const {photoRow, active, nc} = row.dataset;
+                row.hidden = !photoRow.toLowerCase().includes(query)
+                    || (filter.value === 'photo_missing' && Number(active) > 0)
+                    || (filter.value === 'photo_existing' && Number(active) === 0)
+                    || (filter.value === 'photo_nc' && Number(nc) === 0);
+                if (!row.hidden) shown++;
+            }
+            count.textContent = count.dataset.photoResults.replace('%d', shown);
+        };
+        search.oninput = filter.onchange = update;
+        filters.hidden = false;
+        update();
+    });
     // Escaped text and generated <i> elements only; editorial text is never HTML.
     const escapeBotanical = text => text.replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
     const italic = text => '<i>'+escapeBotanical(text).replace(/\b(subsp\.|ssp\.|var\.|f\.) /gu,'</i>$1 <i>')+'</i>';
@@ -239,6 +260,13 @@
                         if (body.has('target')) destination.searchParams.set('target', body.get('target'));
                     } else destination.searchParams.set('action', ['import', 'enrich'].includes(action) ? 'setup' : action === 'savemedia' ? 'media' : 'edit');
                     if (data.record && !['savecontact', 'queuepermission'].includes(action)) destination.searchParams.set('id', data.record.id);
+                    if (['uploadphotos','savemedia','resumenc'].includes(action) && ['mine','all'].includes(body.get('photo_scope'))) {
+                        destination.searchParams.set('action', 'photoreport');
+                        destination.searchParams.set('species_id', body.get(action === 'savemedia' ? 'species_id' : 'id'));
+                        destination.searchParams.set('photo_scope', body.get('photo_scope'));
+                        destination.searchParams.delete('id');
+                        destination.hash = '';
+                    }
                     destination.searchParams.set(action === 'queuepermission' ? 'queued' : 'saved', '1');
                     window.location.assign(destination.href);
                 }

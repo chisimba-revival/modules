@@ -13,6 +13,13 @@ echo $this->getObject('contextualhelp','help')->show('grassguide','administratio
 if ($grassError!=='') echo '<p role="alert">'.$t($grassError).'</p>';
 if ($grassQueued) echo '<p role="status" data-grass-notice>'.$t('permission_queued').'</p>';
 if ($grassSaved) echo '<p role="status" data-grass-notice>'.$t('saved').'</p>';
+$viewControl=function($media)use($e,$t){
+    if($media['kind']!=='image')return '';
+    $html='<div class="chisimba-form-field" data-media-view hidden data-id="'.$e($media['id']).'" data-species="'.$e($media['species_id']).'" data-revision="'.$e($media['revision']).'" data-url="'.$e($this->uri(['action'=>'savemediaview'],'grassguide')).'"><label for="view-'.$e($media['id']).'">'.$t('role').'</label><select id="view-'.$e($media['id']).'" aria-describedby="view-status-'.$e($media['id']).'">';
+    foreach(grassguideinput::ROLES as $role)$html.='<option value="'.$e($role).'"'.($role===$media['role']?' selected':'').'>'.$t($role).'</option>';
+    return $html.'</select><p id="view-status-'.$e($media['id']).'" data-view-status role="status" aria-live="polite">'.$t('view_autosave').'</p><button type="button" data-view-retry hidden>'.$t('view_retry').'</button></div>';
+};
+$photoNav=['photo_scope'=>$grassPhotoScope?:'mine'];
 if(in_array($grassView,['publication','rights','contributors','rightstask'],true)) { include __DIR__.'/rights_tpl.php';
 } elseif ($grassView==='photoreport') { include __DIR__.'/photoreport_tpl.php';
 } elseif ($grassView==='messages') { include __DIR__.'/messages_tpl.php';
@@ -70,6 +77,7 @@ if(in_array($grassView,['publication','rights','contributors','rightstask'],true
 } elseif ($grassView==='edit') {
     $d=array_merge(['state'=>'draft','taxonomy_review'=>'pending','ecology_review'=>'pending','heads'=>[]],$d);
     echo '<h2>'.$t('edit').' — '.$r->botanical($grassRecord['scientific_name']).'</h2>';
+    if($grassRecord)echo '<div class="chisimba-form-actions">'.($grassRecord['state']==='archived'?'':$r->link('upload_photos','upload',['action'=>'photos','id'=>$grassId]+$photoNav)).$r->link('photo_mine','image',['action'=>'photoreport','species_id'=>$grassId]+$photoNav).'</div>';
     $taxonomy=$grassRecord['_taxonomy']??[];
     if(!empty($d['_merged_into']))echo '<p class="chisimba-notice">'.$t('merged_name').' '.$r->link('edit','pencil',['action'=>'edit','id'=>$d['_merged_into']]).'</p>';
     elseif(!empty($taxonomy['regional_treatment'])){echo '<p class="chisimba-notice">'.$r->botanical($taxonomy['regional_treatment']['note']).'</p>';}
@@ -110,12 +118,6 @@ if(in_array($grassView,['publication','rights','contributors','rightstask'],true
         echo '<section class="chisimba-form-card chisimba-form-card--wide chisimba-flow"><h2>'.$t('add_media').'</h2><p>'.$t('media_intro').'</p><div class="chisimba-form-actions">'.$r->link('add_media','link',['action'=>'media','species_id'=>$grassId,'kind'=>'image']).'</div></section>';
         echo '<section class="chisimba-form-card chisimba-form-card--wide chisimba-flow"><h2>'.$t('add_video').'</h2><p>'.$t('video_help').'</p><div class="chisimba-form-actions">'.$r->link('add_video','link',['action'=>'media','species_id'=>$grassId,'kind'=>'youtube']).'</div></section>';
         echo '<section id="grassguide-media" class="chisimba-form-card chisimba-form-card--wide chisimba-flow"><h2>'.$t('existing_media').'</h2><p>'.$t('existing_media_help').'</p>'.$start('removemediabatch',$grassId,0).'<p>'.$t('batch_remove_help').'</p><div class="chisimba-form-actions"><button type="button" data-media-all hidden>'.$t('select_all_images').'</button><button type="button" data-media-none hidden>'.$t('clear_selection').'</button></div><div class="chisimba-story-grid">';
-        $viewControl=function($media)use($e,$t,$grassId){
-            if($media['kind']!=='image')return '';
-            $html='<div class="chisimba-form-field" data-media-view hidden data-id="'.$e($media['id']).'" data-species="'.$e($grassId).'" data-revision="'.$e($media['revision']).'" data-url="'.$e($this->uri(['action'=>'savemediaview'],'grassguide')).'"><label for="view-'.$e($media['id']).'">'.$t('role').'</label><select id="view-'.$e($media['id']).'" aria-describedby="view-status-'.$e($media['id']).'">';
-            foreach(grassguideinput::ROLES as $role)$html.='<option value="'.$e($role).'"'.($role===$media['role']?' selected':'').'>'.$t($role).'</option>';
-            return $html.'</select><p id="view-status-'.$e($media['id']).'" data-view-status role="status" aria-live="polite">'.$t('view_autosave').'</p><button type="button" data-view-retry hidden>'.$t('view_retry').'</button></div>';
-        };
         foreach ($s->mediaFor($grassId) as $media) echo '<article class="chisimba-form-card chisimba-form-card--wide chisimba-form-card--anchored">'.($media['kind']==='image'&&$media['state']!=='excluded'?'<label class="chisimba-choice"><input type="checkbox" name="selected[]" value="'.$e($media['id'].':'.$media['revision']).'"'.(in_array($media['id'].':'.$media['revision'],is_array($grassBatchInput['selected']??null)?$grassBatchInput['selected']:[],true)?' checked':'').'> '.$t('select_image').'</label>':'').($media['kind']==='image'?'<img src="'.$e($media['image_url']).'" alt="'.$e($media['alt_text']).'" width="320" loading="lazy" referrerpolicy="no-referrer">':'').'<h3 data-view-heading>'.($media['kind']==='youtube'?$t('youtube').' · '.$t($media['video_audience']??'premium').' · '.$t(($media['orientation']??'')?:'unknown'):$t($media['role'])).'</h3>'.$viewControl($media).'<p>'.$r->botanical($media['caption']).'</p><p>'.$e($media['creator']).' · '.$e($r->licenceLabel($media['licence'])).' · '.$t($media['state']).(grassguideproviders::photoId($media)!==''?' · '.$t('grade_'.($media['_inat']['quality_grade']??'unavailable')):'').'</p><footer class="chisimba-form-card__footer chisimba-stack">'.$r->link('edit','pencil',['action'=>'media','id'=>$media['id']]).($media['kind']==='image'?$r->link('flag_image','flag',['action'=>'media','id'=>$media['id'],'flag'=>'1']):'').$r->link('rights','shield',['action'=>'rightstask','target'=>'media:'.$media['id']]).'</footer></article>';
         echo '</div><div class="chisimba-form-actions">'.$r->button('remove_selected_images','trash-2').'</div></form></section><details><summary>'.$t('history').'</summary><ul>';
         foreach ($s->history($grassId) as $event) echo '<li>'.$e($event['created_at']).' UTC · '.$t($event['action']).' · '.$e($event['actor']).'</li>';
@@ -130,10 +132,11 @@ if(in_array($grassView,['publication','rights','contributors','rightstask'],true
     if(isset($grassRecord['_inat']))echo '<p>'.$t('observation_grade').': '.$t('grade_'.$grassRecord['_inat']['quality_grade']).'</p>';
     foreach($grassRecord['_inat']['observations']??[] as $observation)echo '<p><a href="https://www.inaturalist.org/observations/'.$e($observation['id']).'" target="_blank" rel="noopener noreferrer">'.$t('open_observation').' · '.$t('grade_'.$observation['quality_grade']).'</a></p>';
     echo '<h2>'.$t('media').' — '.$r->botanical($parent['scientific_name']).'</h2>'.$r->link('back_species','arrow-left',['action'=>'edit','id'=>$grassSpecies]);
+    if($grassPhotoScope!=='')echo $r->link('photo_manage','arrow-left',['action'=>'photoreport','species_id'=>$grassSpecies]+$photoNav);
     if(!$grassRecord && !$grassInput && !in_array($kind,['image','youtube'],true)){
         echo '<div class="chisimba-form-actions">'.$r->link('add_video','link',['action'=>'media','species_id'=>$grassSpecies,'kind'=>'youtube']).$r->link('add_media','image',['action'=>'media','species_id'=>$grassSpecies,'kind'=>'image']).$r->link('upload_photos','upload',['action'=>'photos','id'=>$grassSpecies]).'</div>';
     } else {
-        echo $start('savemedia',$grassId,$d['revision'] ?? 0).$hidden('species_id',$grassSpecies).$hidden('kind',$video?'youtube':'image');
+        echo $start('savemedia',$grassId,$d['revision'] ?? 0).$hidden('species_id',$grassSpecies).($grassPhotoScope!==''?$hidden('photo_scope',$grassPhotoScope):'').$hidden('kind',$video?'youtube':'image');
         if($video){
             $d['video_link']??=empty($d['youtube_id'])?'':'https://www.youtube.com/watch?v='.$d['youtube_id'];
             echo '<fieldset class="chisimba-form-card chisimba-form-card--wide chisimba-flow"><legend>'.$t('youtube').'</legend><strong>'.$t('video_help').'</strong>';

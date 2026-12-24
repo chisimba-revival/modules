@@ -35,10 +35,23 @@ class grassguidephotos extends ChisimbaObject
         $this->premiumMedia=$id;try{return $this->read($id);}finally{$this->premiumMedia=null;}
     }
     /** Private replacement-progress report; stored-file bindings identify uploads, not credits or URLs. */
-    public function report(): array
+    private function ownFiles(): array
+    {
+        $files=$this->store()->selectExactPrepared('SELECT id FROM tbl_files WHERE moduleuploaded=? AND creatorid=?',['grassguide',$this->service()->actor()]);
+        return array_fill_keys(array_column($files,'id'),true);
+    }
+    public function uploads(string $species,bool $mine): array
+    {
+        $this->service()->guard();
+        $files=$mine?$this->ownFiles():[];
+        return array_values(array_filter($this->service()->mediaFor($species),static fn($m)=>
+            $m['kind']==='image' && !empty($m['_file_id']) && (!$mine || isset($files[$m['_file_id']]))));
+    }
+    public function report(bool $mine=false): array
     {
         $this->service()->guard();
         $this->getObject('grassguiderights','grassguide');
+        $files=$mine?$this->ownFiles():[];
         $rows=[];
         foreach($this->service()->all() as $species)$rows[$species['id']]=[
             'id'=>$species['id'],'name'=>$species['scientific_name'],'state'=>$species['state'],
@@ -49,14 +62,14 @@ class grassguidephotos extends ChisimbaObject
             if($m['kind']!=='image'||!isset($rows[$m['species_id']]))continue;
             $row=&$rows[$m['species_id']];
             if($m['state']==='active'&&grassguiderights::licence($m['licence'])==='nc')$row['nc']++;
-            if(!empty($m['_file_id'])){
+            if(!empty($m['_file_id']) && (!$mine || isset($files[$m['_file_id']]))){
                 $status=$m['state']==='active'?'active':'inactive';$row[$status]++;
                 $row['licences'][$m['licence']][$status]=($row['licences'][$m['licence']][$status]??0)+1;
             }
             unset($row);
         }
         foreach($rows as &$row)ksort($row['licences']);unset($row);
-        return array_values(array_filter($rows,fn($row)=>$row['active']+$row['inactive']>0||$row['blocked']));
+        return array_values($rows);
     }
     public static function captions(string $text,int $count): array
     {
