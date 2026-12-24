@@ -7,7 +7,64 @@ class grassguidephotos extends ChisimbaObject
     private ?string $premiumMedia=null;
     private function service() { return $this->getObject('grassguideservice','grassguide'); }
     private function store() { return $this->getObject('grassguidestore','grassguide'); }
-    public function mayStoreFiles(): bool { return $this->service()->allowed(); }
+    public const CAMERA_SCOPE='grassguide:publish-photo';
+    private bool $cameraWriting=false;
+
+    /** A dedicated, revocable device credential. Never inherit a browser session or Premium rights. */
+    public function camera(string $method,string $key,string $body): array
+    {
+        if(!in_array($method,['GET','POST'],true))return [405,['error'=>'method']];
+        $auth=$key!=='' && strlen($key)<=256 ? $this->getObject('tokenauthservice','security')->validateApiKeyDetailed($key):null;
+        if(!$auth || $auth['scopes']!==[self::CAMERA_SCOPE])return [401,['error'=>'credential']];
+        $actor=(string)$auth['user_id'];
+        $user=$this->getObject('userservice','security')->findByUserId($actor);
+        if((int)($user['isactive']??0)!==1 || !$this->getObject('user','security')->lookupAdmin($actor))return [403,['error'=>'admin']];
+        if($method==='GET')return [200,['authorised'=>true]];
+        if(strlen($body)>1400000)return [413,['error'=>'size']];
+        try{
+            $input=json_decode($body,true,8,JSON_THROW_ON_ERROR);
+            if(!is_array($input))throw new DomainException('invalid');
+            $species=grassguideinput::text($input,'species_id',32,true);
+            $request=grassguideinput::text($input,'request_id',32,true);
+            foreach([$species,$request] as $v)if(!preg_match('/^[a-f0-9]{32}$/D',$v))throw new DomainException('invalid');
+            $id=substr(hash('sha256','camera:'.$actor.':'.$request),0,32);
+            $caption=grassguideinput::text($input,'caption',1000,true);
+            $licence=grassguideinput::choice($input+['licence'=>'CC-BY-NC-4.0'],'licence',['CC-BY-NC-4.0','CC-BY-4.0','CC0-1.0'],false);
+            $url=$this->uri(['action'=>'photo','id'=>$id],'grassguide');
+            $media=grassguideinput::media(['kind'=>'image','state'=>'active','source_url'=>$url,'image_url'=>$url,
+                'role'=>$input['role']??'other','creator'=>$input['creator']??'','caption'=>$caption,'alt_text'=>$caption,
+                'licence'=>$licence,'audience'=>$licence==='CC-BY-NC-4.0'?'everyone':($input['audience']??'everyone')]);
+            $bytes=is_string($input['jpeg']??null)?base64_decode($input['jpeg'],true):false;
+            if(!$bytes || strlen($bytes)>1000000 || !str_ends_with($bytes,"\xff\xd9"))throw new DomainException('photo_files');
+            $info=@getimagesizefromstring($bytes,$meta);
+            if(!$info || $info[2]!==IMAGETYPE_JPEG || max($info[0],$info[1])>2048 || isset($meta['APP1']))throw new DomainException('photo_files');
+            $store=$this->store();
+            $files=$this->getObject('modulefilestore','filemanager');
+            $this->cameraWriting=true;
+            $file=null;
+            try{
+                if($store->mediaOne($id))return [200,['saved'=>true,'request_id'=>$request,'id'=>$id]];
+                $file=$files->storeImage('grassguide','grassguidephotos',$bytes);
+                $used=$store->transactionWithSavepoint(function()use($store,$species,$id,$media,$actor,$file){
+                    $row=$store->selectExactPrepared('SELECT * FROM tbl_grassguide_species WHERE id=? FOR UPDATE',[$species])[0]??null;
+                    if(!$row)throw new DomainException('missing');
+                    if($store->mediaOne($id))return false; // Retry after a lost response. Never overwrite a later edit.
+                    if(grassguideservice::unpack($row)['state']==='archived')throw new DomainException('missing');
+                    $store->executeExactPrepared('UPDATE tbl_files SET userid=?,creatorid=?,modifierid=? WHERE id=? AND moduleuploaded=?',[$actor,$actor,$actor,$file,'grassguide']);
+                    $store->writePhotoBatch($species,(int)$row['revision'],[$id=>$media+['_file_id'=>$file]],'add',$actor);
+                    return true;
+                });
+                if(!$used)$files->discard('grassguide','grassguidephotos',$file);
+            }catch(Throwable $e){
+                if($file && !$store->mediaOne($id))$files->discard('grassguide','grassguidephotos',$file);
+                throw $e;
+            }finally{$this->cameraWriting=false;}
+            return [200,['saved'=>true,'request_id'=>$request,'id'=>$id]];
+        }catch(DomainException|InvalidArgumentException|JsonException $e){
+            return [422,['error'=>$e->getMessage()==='missing'?'species':'invalid']];
+        }
+    }
+    public function mayStoreFiles(): bool { return $this->cameraWriting || $this->service()->allowed(); }
     public function mayDownloadFile($file,$resource): bool
     {
         $row=$this->store()->mediaOne((string)$resource);

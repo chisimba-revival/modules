@@ -4,11 +4,20 @@ if (empty($GLOBALS['kewl_entry_point_run'])) die('No direct access');
 class grassguide extends controller
 {
     public function init() {}
-    public function requiresLogin($action = null) { return ($action ?? $this->param('action','index'))!=='catalogue' && !in_array(($action ?? $this->param('action','index')),['appmessages','photo','premiumphoto','premiumcatalogue','premiumstatus','checklistsync','sightingssync','sendobservation','billingconfig','verifypurchase','connectbegin','connectpoll'],true); }
+    public function requiresLogin($action = null) { return ($action ?? $this->param('action','index'))!=='catalogue' && !in_array(($action ?? $this->param('action','index')),['publishphoto','appmessages','photo','premiumphoto','premiumcatalogue','premiumstatus','checklistsync','sightingssync','sendobservation','billingconfig','verifypurchase','connectbegin','connectpoll'],true); }
     private function param(string $key, string $default = ''): string { $v=$this->getParam($key,$default); return is_string($v) ? $v : $default; }
     private function csrf() { return $this->getObject('nativeauthwebcomposition','security')->build()['csrf']; }
     public function dispatch($action = null)
     {
+        if($this->param('action')==='publishphoto'){
+            header('Content-Type: application/json');header('Cache-Control: no-store');
+            try{
+                $key=$_SERVER['HTTP_X_API_KEY']??'';
+                [$status,$result]=$this->getObject('grassguidephotos','grassguide')->camera($_SERVER['REQUEST_METHOD']??'',is_string($key)?$key:'',file_get_contents('php://input',false,null,0,1400001));
+                http_response_code($status);echo json_encode($result);
+            }catch(Throwable $e){http_response_code(503);echo '{"error":"unavailable"}';}
+            exit;
+        }
         if($this->param('action')==='appmessages') {
             header('Content-Type: application/json; charset=UTF-8');header('Cache-Control: no-store');header('Access-Control-Allow-Origin: *');header('X-Content-Type-Options: nosniff');
             if(($_SERVER['REQUEST_METHOD']??'')!=='GET'){http_response_code(405);header('Allow: GET');exit;}

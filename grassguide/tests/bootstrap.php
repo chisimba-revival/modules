@@ -38,6 +38,7 @@ $user=new class {
     public bool $logged=true;
     public function isLoggedIn(){return $this->logged;}
     public function isAdmin(){return $this->admin;}
+    public function lookupAdmin($id){return $this->admin && $id==="fixture-admin";}
     public function userId(){return 'fixture-admin';}
     public function fullname(){return 'Fixture Administrator';}
 };

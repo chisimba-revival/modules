@@ -102,6 +102,7 @@ require __DIR__.'/premium.php';
 require __DIR__.'/image_review.php';
 require __DIR__.'/batch_removal.php';
 require __DIR__.'/premium_content.php';
+require __DIR__.'/camera.php';
 require __DIR__.'/sightings.php';
 require __DIR__.'/checklist_migration.php';
 require __DIR__.'/botanical.php';

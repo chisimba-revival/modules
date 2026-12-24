@@ -1,0 +1,20 @@
+<?php
+$camera=$tokens->createApiKey('fixture-admin','Photo fixture',[grassguidephotos::CAMERA_SCOPE]);
+$foreign=$tokens->createApiKey('fixture-other','Not admin',[grassguidephotos::CAMERA_SCOPE]);
+ggCheck($photos->camera('GET',$foreign['key'],'')[0]===403,'Other accounts denied');
+ggCheck($photos->camera('GET',$withoutGrant['key'],'')[0]===401,'Premium credential cannot publish');
+$user->admin=false;
+ggCheck($photos->camera('GET',$camera['key'],'')[0]===403,'Admin status rechecked');
+$user->admin=true;
+$shot=['species_id'=>$species,'creator'=>'Camera test','caption'=>'A leaf','request_id'=>md5('one photograph'),'jpeg'=>'/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAAIAAgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDiqKKK+aPjz//Z','photo_mode'=>'replace_nc'];
+$send=fn($changes)=>$photos->camera('POST',$camera['key'],json_encode(array_replace($shot,$changes)));
+ggCheck($send(['jpeg'=>'broken'])[0]===422,'Reject broken image');
+ggCheck($send(['licence'=>'unknown'])[0]===422,'Reject unexpected licence');
+$count=count($service->mediaFor($species));
+[$status,$receipt]=$send([]);
+ggCheck($status===200 && $send([])[1]===$receipt && count($service->mediaFor($species))===$count+1,'Idempotent camera publication');
+$published=$service->mediaOne($receipt['id']);
+ggCheck($published['licence']==='CC-BY-NC-4.0' && $published['caption']==='A leaf' && in_array($receipt['id'],array_column($photos->uploads($species,true),'id'),true),'NC default and attribution');
+$tokens->revokeApiKey('fixture-admin',$camera['id']);
+ggCheck($send([])[0]===401,'Revoked publishing denied');
+echo "PASS camera uploads, credentials and replay.\n";
