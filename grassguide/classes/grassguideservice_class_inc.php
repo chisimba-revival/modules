@@ -40,6 +40,7 @@ class grassguideservice extends ChisimbaObject
         $revision=$this->identity($id,$input['revision'] ?? '');
         $data=grassguideinput::species($input);
         $old=$this->one($id);
+        if($old && !array_key_exists('escape_category',$input))$data['escape_category']=$old['escape_category']??'';
         if($old && !array_key_exists('expert_guidance',$input))$data['expert_guidance']=$old['expert_guidance']??'';
         if(!empty($old['_merged_into']))throw new DomainException('conflict');
         $cover=grassguideinput::text($input+['representative_image'=>$old['representative_image']??''],'representative_image',32);

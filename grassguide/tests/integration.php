@@ -24,6 +24,12 @@ $row=$service->all()[0]; $row['diagnostic']="Leaf edge 'quoted' <script>alert(1)
 $saved=$service->save($row['id'],$row); ggCheck($saved['diagnostic']===$row['diagnostic'],'Exact Unicode content');
 ggReject(fn()=>$service->save($row['id'],$row),'conflict');
 ggCheck($service->import($preview['sha256'])===0 && $service->one($row['id'])['diagnostic']===$row['diagnostic'],'Import preserves edits');
+$tagged=$service->save($saved['id'],['escape_category'=>'agricultural']+$saved);
+ggCheck($tagged['escape_category']==='agricultural' && $tagged['ecological_status']===$saved['ecological_status'],'Agricultural escape is independent of grazing response');
+ggReject(fn()=>$service->save($tagged['id'],['escape_category'=>'bogus']+$tagged),'invalid');
+unset($tagged['escape_category']);
+$saved=$service->save($tagged['id'],$tagged);
+ggCheck($saved['escape_category']==='agricultural','Legacy update retains escape category');
 $changed=$saved; $changed['genus']='Testus'; $changed['epithet']='fixture';
 $changed=$service->save($changed['id'],$changed);
 ggCheck(str_contains($changed['synonyms'],$row['scientific_name']) && $changed['taxonomy_review']==='pending','Rename preserves synonyms and resets review');
