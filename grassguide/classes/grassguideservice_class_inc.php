@@ -1,6 +1,7 @@
 <?php
 /** Administrator-owned catalogue. Background enrichment with administrator maintenance. */
 if (empty($GLOBALS['kewl_entry_point_run'])) die('No direct access');
+require_once __DIR__.'/grassguidearticle_class_inc.php';
 class grassguideservice extends ChisimbaObject
 {
     public function init() { $this->getObject('grassguideinput','grassguide'); $this->getObject('grassguideproviders','grassguide'); }
@@ -184,6 +185,10 @@ class grassguideservice extends ChisimbaObject
         $revision=$this->identity($id,$input['revision']??'');
         $state=grassguideinput::choice($input,'clue_state',['draft','published','withdrawn'],false);
         $data=['clue_state'=>$state,'species_ids'=>[]];
+        if(array_key_exists('clue_html',$input)){
+            $data+=grassguidearticle::format(grassguideinput::text($input,'clue_html',100000));
+            $input['clue_body']=$data['clue_body'];
+        }
         foreach(['clue_title'=>180,'byline'=>150,'clue_body'=>20000] as $key=>$limit)
             $data[$key]=grassguideinput::text($input,$key,$limit,$key==='clue_title'||$state==='published');
         $ids=$input['species_ids']??[];

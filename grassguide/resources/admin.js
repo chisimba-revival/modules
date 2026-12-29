@@ -161,6 +161,15 @@
     });
     document.querySelectorAll('[data-grass-form]').forEach(form => {
         const formAction = new URL(form.action).searchParams.get('action');
+        const article = form.elements.clue_html;
+        if (article) {
+            const sync = () => {
+                const editor = window.ChisimbaEditor?.get(article.id);
+                if (editor?.initialized) article.value = editor.getContent();
+            };
+            article.addEventListener('input', sync);
+            form.addEventListener('submit', sync, true);
+        }
         const isUpload = formAction === 'uploadphotos';
         const selectionOnly = formAction === 'removemediabatch';
         // Compare actual values: reverted edits are clean; CSRF renewal is not an edit.
@@ -322,15 +331,23 @@ document.addEventListener('click', e => {
     const button = e.target.closest('[data-clue-photo]');
     if (!button) return;
     const gallery = button.closest('[data-clue-gallery]');
-    const body = button.form.elements.clue_body;
+    const body = button.form.elements.clue_html;
     const slot = 1 + Math.max(0,...Array.from(gallery.querySelectorAll('input[type=hidden]'), i => Number(i.name.match(/\d+/)[0])));
     const ref = document.createElement('input');
     ref.type = 'hidden';
     ref.name = 'photo_refs[' + slot + ']';
     ref.value = button.dataset.cluePhoto;
     gallery.append(ref);
+    const marker = '<p>[Photo ' + slot + ']</p>';
+    const editor = window.ChisimbaEditor?.get(body.id);
+    if (editor?.initialized) {
+        editor.focus();
+        editor.insertContent(marker);
+        body.dispatchEvent(new Event('input',{bubbles:true}));
+        return;
+    }
     const at = body.selectionEnd;
-    body.setRangeText('\n[Photo ' + slot + ']\n',at,at,'end');
+    body.setRangeText(marker,at,at,'end');
     body.dispatchEvent(new Event('input',{bubbles:true}));
     body.focus();
 });

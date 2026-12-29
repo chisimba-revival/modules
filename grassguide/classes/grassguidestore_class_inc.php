@@ -467,7 +467,7 @@ class grassguidestore extends dbTable
             if(!$includeDrafts && (!$published || $data['clue_state']!=='published' || (!$premium && $number>2)))continue;
             $item=['id'=>$row['id'],'published'=>substr($row['first_published'],0,10),'number'=>$published?$number:0];
             if($includeDrafts)$item+=['revision'=>$row['revision'],'clue_state'=>$data['clue_state']];
-            $result[]=$item+array_intersect_key($data,array_flip(['clue_title','byline','clue_body','species_ids','photo_refs']));
+            $result[]=$item+array_intersect_key($data,array_flip(['clue_title','byline','clue_body','clue_html','species_ids','photo_refs']));
         }
         return array_reverse($result);
     }

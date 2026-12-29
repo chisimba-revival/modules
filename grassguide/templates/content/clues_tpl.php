@@ -12,7 +12,31 @@ if($grassView==='clues'){
 }
 echo $start('saveclue',$grassId,$d['revision']??0);
 echo $r->field('clue_title',$d,180,true).$r->field('byline',$d,150);
-echo '<p>'.$t('clue_format').'</p>'.$r->field('clue_body',$d,20000,false,true);
+$markup=grassguidearticle::fromText((string)($d['clue_body']??''));
+if(is_string($d['clue_html']??null)){
+    $markup=$d['clue_html'];
+    if($grassError!==''){
+        try{$markup=grassguidearticle::format($markup)['clue_html'];}
+        catch(DomainException $exception){$markup='<p>'.$e(strip_tags($markup)).'</p>';}
+    }
+}
+$editor=$this->newObject('htmlarea','htmlelements');
+$editor->setName('clue_html');
+$editor->cssId='gg-clue-html';
+$editor->height='540px';
+$editor->setContent($markup);
+echo '<label for="gg-clue-html">'.$t('clue_body').'</label><p>'.$t('clue_format').'</p>';
+// Limit the shared editor to formats that survive publication on the phone.
+echo preg_replace_callback('/data-chisimba-editor="([^"]+)"/',static function($match)use($e){
+    $config=json_decode(html_entity_decode($match[1],ENT_QUOTES,'UTF-8'),true,32,JSON_THROW_ON_ERROR);
+    $config['plugins']='lists table';
+    $config['toolbar']='undo redo | blocks | bold italic | bullist numlist | table | removeformat';
+    $config['block_formats']='Paragraph=p;Heading 2=h2;Heading 3=h3;Heading 4=h4';
+    $config['paste_data_images']=false;
+    $config['table_toolbar']='tableinsertrowbefore tableinsertrowafter tabledeleterow | tableinsertcolbefore tableinsertcolafter tabledeletecol | tabledelete';
+    $config['content_style']='body{font:17px/1.55 system-ui;color:#19392e}table{border-collapse:collapse;width:100%}td,th{border:1px solid #97aea3;padding:8px}th{background:#edf5ee}';
+    return 'data-chisimba-editor="'.$e(json_encode($config,JSON_THROW_ON_ERROR)).'"';
+},$editor->show());
 $selected=is_array($d['species_ids']??null)?$d['species_ids']:[];
 echo '<details class="chisimba-form-card"><summary>'.$t('clue_species').' (<span data-clue-count>'.count($selected).'</span>)</summary><input type="search" placeholder="'.$t('clue_search').'" aria-label="'.$t('clue_search').'" data-clue-search><div class="grass-clue-picker">';
 foreach($s->all() as $row){
