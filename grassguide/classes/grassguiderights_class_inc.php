@@ -207,6 +207,9 @@ class grassguiderights extends ChisimbaObject
             $result[]=$out;
         }
         $visible=array_column($result,'id');foreach($result as &$species)if(isset($species['regional_taxonomy']))$species['regional_taxonomy']['related']=array_values(array_filter($species['regional_taxonomy']['related'],fn($r)=>in_array($r['id'],$visible,true)));unset($species);$aliases=array_filter($this->store()->speciesAliases(),fn($id)=>in_array($id,$visible,true));
-        return ['species_aliases'=>(object)$aliases,'taxonomy_basis'=>'Names generally follow Kew POWO (WCVP), with documented southern African exceptions. Eragrostis cylindriflora, E. rigidior and E. trichophora are kept separate following Fish et al. (2015). Unresolved names are marked.','format'=>'lowveld-field-guide','version'=>1,'generated_at'=>gmdate('c'),'publication_mode'=>$mode,'omitted'=>$omitted,'species'=>$result];
+        $clues=$this->store()->clues(false,$premium);
+        foreach($clues as &$clue)$clue['species_ids']=array_values(array_intersect(array_unique(array_map(fn($id)=>$aliases[$id]??$id,$clue['species_ids'])),$visible));
+        unset($clue);
+        return ['clues'=>$clues,'species_aliases'=>(object)$aliases,'taxonomy_basis'=>'Names generally follow Kew POWO (WCVP), with documented southern African exceptions. Eragrostis cylindriflora, E. rigidior and E. trichophora are kept separate following Fish et al. (2015). Unresolved names are marked.','format'=>'lowveld-field-guide','version'=>1,'generated_at'=>gmdate('c'),'publication_mode'=>$mode,'omitted'=>$omitted,'species'=>$result];
     }
 }

@@ -163,4 +163,26 @@ class grassguideservice extends ChisimbaObject
         $guidance=$action==='accept'?grassguideinput::text($input,'expert_guidance',2000,true):'';
         $this->store()->decideObservation($id,$species,$action,$revision,$guidance,$this->actor());
     }
+    public function clues(): array
+    {
+        $this->guard();
+        return $this->store()->clues(true);
+    }
+    public function saveClue(string $id,array $input): void
+    {
+        $this->guard();
+        $revision=$this->identity($id,$input['revision']??'');
+        $state=grassguideinput::choice($input,'clue_state',['draft','published','withdrawn'],false);
+        $data=['clue_state'=>$state,'species_ids'=>[]];
+        foreach(['clue_title'=>180,'byline'=>150,'clue_body'=>20000] as $key=>$limit)
+            $data[$key]=grassguideinput::text($input,$key,$limit,$key==='clue_title'||$state==='published');
+        $ids=$input['species_ids']??[];
+        if(!is_array($ids)||($state==='published'&&!$ids))throw new DomainException('clue_species_required');
+        foreach($ids as $species){
+            if(!is_string($species)||!preg_match('/^[a-f0-9]{32}$/D',$species)||!($s=$this->one($species))||($state==='published'&&$s['state']==='archived'))throw new DomainException('clue_species_required');
+            $data['species_ids'][$species]=$species;
+        }
+        $data['species_ids']=array_values($data['species_ids']);
+        $this->store()->writeClue($id,$revision,$data,$this->actor());
+    }
 }

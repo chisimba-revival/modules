@@ -125,4 +125,5 @@ require __DIR__.'/app_messages.php';
 
 require __DIR__.'/commons.php';
 
+require __DIR__.'/clues.php';
 ob_end_flush();

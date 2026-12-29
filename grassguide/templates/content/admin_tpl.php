@@ -8,7 +8,7 @@ $start=function($action,$id,$revision) use($hidden,$grassCsrf,$e) {
     return '<form class="chisimba-form chisimba-flow" method="post" enctype="multipart/form-data" data-grass-form action="'.$e($this->uri(['action'=>$action],'grassguide')).'">'.$hidden('id',$id).$hidden('revision',$revision).$hidden('csrf_token',$grassCsrf).'<p data-save-status role="status" aria-live="polite"></p>';
 };
 echo '<div class="chisimba-publishing-layout"><main class="chisimba-flow"><header><h1>'.$t('title').'</h1><p>'.$t('intro').'</p><nav class="chisimba-form-actions chisimba-form-actions--equal" aria-label="'.$t('navigation').'">';
-echo $r->link('catalogue','list',['action'=>'index']).$r->link('setup','settings',['action'=>'setup']).$r->link('rights','shield',['action'=>'rights']).$r->link('photo_report','image',['action'=>'photoreport']).$r->link('new_species','plus',['action'=>'edit']).$r->link('premium_access','check',['action'=>'premium']).$r->link('observations','list',['action'=>'observations']).$r->link('app_messages','mail',['action'=>'messages']);
+echo $r->link('catalogue','list',['action'=>'index']).$r->link('setup','settings',['action'=>'setup']).$r->link('rights','shield',['action'=>'rights']).$r->link('photo_report','image',['action'=>'photoreport']).$r->link('new_species','plus',['action'=>'edit']).$r->link('premium_access','check',['action'=>'premium']).$r->link('observations','list',['action'=>'observations']).$r->link('clues','list',['action'=>'clues']).$r->link('app_messages','mail',['action'=>'messages']);
 echo $this->getObject('contextualhelp','help')->show('grassguide','administration',true).'</nav></header>';
 if ($grassError!=='') echo '<p role="alert">'.$t($grassError).'</p>';
 if ($grassQueued) echo '<p role="status" data-grass-notice>'.$t('permission_queued').'</p>';
@@ -20,7 +20,8 @@ $viewControl=function($media)use($e,$t){
     return $html.'</select><p id="view-status-'.$e($media['id']).'" data-view-status role="status" aria-live="polite">'.$t('view_autosave').'</p><button type="button" data-view-retry hidden>'.$t('view_retry').'</button></div>';
 };
 $photoNav=['photo_scope'=>$grassPhotoScope?:'mine'];
-if(in_array($grassView,['publication','rights','contributors','rightstask'],true)) { include __DIR__.'/rights_tpl.php';
+if(in_array($grassView,['clue','clues'],true)) { include __DIR__.'/clues_tpl.php';
+} elseif(in_array($grassView,['publication','rights','contributors','rightstask'],true)) { include __DIR__.'/rights_tpl.php';
 } elseif ($grassView==='photoreport') { include __DIR__.'/photoreport_tpl.php';
 } elseif ($grassView==='messages') { include __DIR__.'/messages_tpl.php';
 } elseif ($grassView==='observations') { include __DIR__.'/observations_tpl.php';

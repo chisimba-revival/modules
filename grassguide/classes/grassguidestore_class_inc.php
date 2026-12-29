@@ -455,4 +455,32 @@ class grassguidestore extends dbTable
             $this->audit($species,$actor,'observation_'.$action,['observation_id'=>$id]);
         });
     }
+    /** The original publication date survives edits and withdrawal. */
+    public function clues(bool $includeDrafts=false,bool $premium=false): array
+    {
+        $rows=$this->selectExactPrepared('SELECT id,revision,first_published,payload FROM tbl_grassguide_clues ORDER BY first_published,id');
+        $result=[];$number=0;
+        foreach($rows as $row){
+            $data=json_decode($row['payload'],true,16,JSON_THROW_ON_ERROR);
+            $published=$row['first_published']!=='';
+            if($published)$number++;
+            if(!$includeDrafts && (!$published || $data['clue_state']!=='published' || (!$premium && $number>2)))continue;
+            $item=['id'=>$row['id'],'published'=>substr($row['first_published'],0,10),'number'=>$published?$number:0];
+            if($includeDrafts)$item+=['revision'=>$row['revision'],'clue_state'=>$data['clue_state']];
+            $result[]=$item+array_intersect_key($data,array_flip(['clue_title','byline','clue_body','species_ids']));
+        }
+        return array_reverse($result);
+    }
+    public function writeClue(string $id,int $revision,array $data,string $actor): void
+    {
+        $this->transactionWithSavepoint(function()use($id,$revision,$data,$actor){
+            $row=$this->selectExactPrepared('SELECT revision,first_published FROM tbl_grassguide_clues WHERE id=? FOR UPDATE',[$id])[0]??null;
+            if((int)($row['revision']??0)!==$revision)throw new DomainException('conflict');
+            $first=$row['first_published']??'';
+            if($first==='' && $data['clue_state']==='published')$first=(new DateTimeImmutable('now',new DateTimeZone('UTC')))->format('Y-m-d H:i:s.u');
+            $args=[json_encode($data,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$first,gmdate('Y-m-d H:i:s'),$actor,$id];
+            if($row)$this->executeExactPrepared('UPDATE tbl_grassguide_clues SET payload=?,first_published=?,updated_at=?,updated_by=?,revision=revision+1 WHERE id=?',$args);
+            else $this->executeExactPrepared('INSERT INTO tbl_grassguide_clues (payload,first_published,updated_at,updated_by,id,revision) VALUES (?,?,?,?,?,1)',$args);
+        });
+    }
 }

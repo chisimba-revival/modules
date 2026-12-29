@@ -94,7 +94,7 @@ class grassguide extends controller
         $service=$this->getObject('grassguideservice','grassguide');
         if (!$service->allowed()) { http_response_code(403); return 'denied_tpl.php'; }
         $action=$this->param('action','index');
-        if (!in_array($action,['observations','decideobservation','messages','savemessage','savemediaview','photoreport','removemediabatch','projects','saveprojectnote','projectdownload','mychecklist','premium','createpremiumkey','revokepremiumkey','photos','uploadphotos','resumenc','index','setup','edit','membership','setmembership','media','save','savemedia','import','enrich','export','publication','rights','contributors','savecontact','queuepermission','contributorsexport','rightstask','saverights','savepolicy','appexport','commercialpreview'],true)) { http_response_code(404); return 'denied_tpl.php'; }
+        if (!in_array($action,['clues','clue','saveclue','observations','decideobservation','messages','savemessage','savemediaview','photoreport','removemediabatch','projects','saveprojectnote','projectdownload','mychecklist','premium','createpremiumkey','revokepremiumkey','photos','uploadphotos','resumenc','index','setup','edit','membership','setmembership','media','save','savemedia','import','enrich','export','publication','rights','contributors','savecontact','queuepermission','contributorsexport','rightstask','saverights','savepolicy','appexport','commercialpreview'],true)) { http_response_code(404); return 'denied_tpl.php'; }
         if ($action==='mychecklist'||$action==='projectdownload') {
             $method=$_SERVER['REQUEST_METHOD']??'';
             if(!in_array($method,['GET','HEAD'],true)){header('Allow: GET, HEAD');http_response_code(405);return 'denied_tpl.php';}
@@ -142,7 +142,7 @@ class grassguide extends controller
         if(!in_array($photoScope,['mine','all'],true))$photoScope='';
         $this->setVar('grassPhotoScope',$photoScope);
         if($action==='photoreport' && $species!=='' && !$service->one($species)){http_response_code(404);return 'denied_tpl.php';}
-        $write=in_array($action,['decideobservation','saveprojectnote','savemessage','savemediaview','removemediabatch','createpremiumkey','revokepremiumkey','uploadphotos','resumenc','savecontact','queuepermission','setmembership','save','savemedia','import','enrich','saverights','savepolicy'],true);
+        $write=in_array($action,['saveclue','decideobservation','saveprojectnote','savemessage','savemediaview','removemediabatch','createpremiumkey','revokepremiumkey','uploadphotos','resumenc','savecontact','queuepermission','setmembership','save','savemedia','import','enrich','saverights','savepolicy'],true);
         if ($write) {
             $input=$_POST;
             try {
@@ -150,6 +150,7 @@ class grassguide extends controller
                 if (!$this->csrf()->consume('grassguide-admin',$this->param('csrf_token'))) { http_response_code(403); throw new DomainException('expired'); }
                 if ($action==='decideobservation') $service->decideObservation($input);
                 elseif ($action==='saveprojectnote') $this->getObject('grassguidepremium','grassguide')->saveProjectNote($id,$input);
+                elseif ($action==='saveclue') $service->saveClue($id,$input);
                 elseif ($action==='savemessage') $this->getObject('appannouncements','announcements')->save('grassguide',$id,$input);
                 elseif ($action==='createpremiumkey') $record=$this->getObject('grassguidepremium','grassguide')->create($input);
                 elseif ($action==='revokepremiumkey') $this->getObject('grassguidepremium','grassguide')->revoke($input);
@@ -179,6 +180,7 @@ class grassguide extends controller
                 }
                 if($action==='decideobservation')return $this->nextAction('observations',['saved'=>'1']);
                 if($action==='saveprojectnote')return $this->nextAction('projects',['id'=>$id,'saved'=>'1']);
+                if($action==='saveclue')return $this->nextAction('clues',['saved'=>'1']);
                 if($action==='savemessage')return $this->nextAction('messages',['saved'=>'1']);
                 if($action==='savemediaview')return $this->nextAction('edit',['id'=>$species,'saved'=>'1']);
                 if($action==='revokepremiumkey')return $this->nextAction('premium',['saved'=>'1']);
@@ -189,9 +191,13 @@ class grassguide extends controller
             }
         }
         if($action==='savemediaview')$id=$species;
-        $view=['decideobservation'=>'observations','saveprojectnote'=>'projects','savemessage'=>'messages','savemediaview'=>'edit','removemediabatch'=>'edit','createpremiumkey'=>'premium','revokepremiumkey'=>'premium','uploadphotos'=>'photos','resumenc'=>'photos','savecontact'=>'contributors','queuepermission'=>'contributors','setmembership'=>'membership','save'=>'edit','savemedia'=>'media','import'=>'setup','enrich'=>'setup','savepolicy'=>'publication','saverights'=>'rightstask'][$action] ?? $action;
+        $view=['saveclue'=>'clue','decideobservation'=>'observations','saveprojectnote'=>'projects','savemessage'=>'messages','savemediaview'=>'edit','removemediabatch'=>'edit','createpremiumkey'=>'premium','revokepremiumkey'=>'premium','uploadphotos'=>'photos','resumenc'=>'photos','savecontact'=>'contributors','queuepermission'=>'contributors','setmembership'=>'membership','save'=>'edit','savemedia'=>'media','import'=>'setup','enrich'=>'setup','savepolicy'=>'publication','saverights'=>'rightstask'][$action] ?? $action;
         if (in_array($view,['photos','edit','membership'],true) && $id!=='') $record=$service->one($id);
         if (in_array($view,['photos','membership'],true) && !$record) { http_response_code(404); return 'denied_tpl.php'; }
+        if($view==='clue' && $id!=='' && !$error){
+            $record=array_column($service->clues(),null,'id')[$id]??null;
+            if(!$record){http_response_code(404);return 'denied_tpl.php';}
+        }
         if($view==='projects'){
             try{$projects=$this->getObject('grassguidepremium','grassguide')->myProjects();}
             catch(DomainException $e){http_response_code(403);return 'denied_tpl.php';}

@@ -244,7 +244,9 @@
                     // Reload only after a confirmed save, including new record links/preview.
                     const destination = new URL(form.action);
                     const action = destination.searchParams.get('action');
-                    if (action === 'savemessage') {
+                    if (action === 'saveclue') {
+                        destination.searchParams.set('action','clues');
+                    } else if (action === 'savemessage') {
                         destination.searchParams.set('action', 'messages');
                     } else if (['savecontact', 'queuepermission'].includes(action)) {
                         destination.searchParams.set('action', 'contributors');
@@ -287,3 +289,14 @@
         if (dirty.size) { event.preventDefault(); event.returnValue = ''; }
     });
 })();
+
+document.addEventListener('input', event => {
+    if (!event.target.matches('[data-clue-search]')) return;
+    const q = event.target.value.trim().toLowerCase();
+    for (const row of event.target.nextElementSibling.children)
+        row.hidden = !row.textContent.toLowerCase().includes(q) && !row.querySelector('input').checked;
+});
+document.addEventListener('change', event => {
+    const group = event.target.closest('.grass-clue-picker');
+    if (group) group.parentElement.querySelector('[data-clue-count]').textContent = group.querySelectorAll('input:checked').length;
+});
