@@ -163,6 +163,16 @@ class grassguideservice extends ChisimbaObject
         $guidance=$action==='accept'?grassguideinput::text($input,'expert_guidance',2000,true):'';
         $this->store()->decideObservation($id,$species,$action,$revision,$guidance,$this->actor());
     }
+    public function cluePhotos(): array
+    {
+        $this->guard();
+        $groups=[];
+        foreach($this->store()->mediaAll() as $row){
+            $pic=self::unpack($row);
+            if($pic['state']==='active' && $pic['kind']==='image')$groups[$pic['species_id']][]=$pic;
+        }
+        return $groups;
+    }
     public function clues(): array
     {
         $this->guard();
@@ -183,6 +193,15 @@ class grassguideservice extends ChisimbaObject
             $data['species_ids'][$species]=$species;
         }
         $data['species_ids']=array_values($data['species_ids']);
+        $data['photo_refs']=[];
+        preg_match_all('/^\h*\[Photo ([1-9][0-9]{0,4})\]\h*\r?$/m',$data['clue_body'],$matches);
+        foreach(array_unique($matches[1]) as $slot){
+            $ref=$input['photo_refs'][$slot]??null;
+            if(!is_string($ref)||!preg_match('/^[a-f0-9]{32}$/D',$ref)||!($pic=$this->mediaOne($ref))
+                ||$pic['kind']!=='image'||$pic['state']!=='active'||!in_array($pic['species_id'],$data['species_ids'],true))
+                throw new DomainException('clue_image_invalid');
+            $data['photo_refs'][$slot]=$ref;
+        }
         $this->store()->writeClue($id,$revision,$data,$this->actor());
     }
 }

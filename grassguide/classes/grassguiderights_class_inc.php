@@ -202,13 +202,19 @@ class grassguiderights extends ChisimbaObject
                 if(!$premium && $audience==='premium')continue;
                 $item=$map['media:'.$m['id']];
                 if($video ? $item['task']['decision']==='exclude' : !self::eligible($item,$mode)){$omitted['media']++;continue;}
-                $data=$item['content'];$data['audience']=$audience;if(!empty($m['_file_id'])&&$data['audience']==='premium')$data['premium_media_id']=$m['id'];if($item['task']['decision']==='commercial_permission'&&!$item['stale']){$data['original_licence']=$data['licence'];$data['licence']='permission';$data['permission_credit']=$item['task']['public_credit'];}if(isset($m['_inat']))$data['identification']=$m['_inat'];if($m['id']===($s['representative_image']??'')&&$m['kind']==='image')array_unshift($out['media'],$data);else $out['media'][]=$data;
+                $data=$item['content'];$data['media_id']=$m['id'];$data['audience']=$audience;if(!empty($m['_file_id'])&&$data['audience']==='premium')$data['premium_media_id']=$m['id'];if($item['task']['decision']==='commercial_permission'&&!$item['stale']){$data['original_licence']=$data['licence'];$data['licence']='permission';$data['permission_credit']=$item['task']['public_credit'];}if(isset($m['_inat']))$data['identification']=$m['_inat'];if($m['id']===($s['representative_image']??'')&&$m['kind']==='image')array_unshift($out['media'],$data);else $out['media'][]=$data;
             }
             $result[]=$out;
         }
         $visible=array_column($result,'id');foreach($result as &$species)if(isset($species['regional_taxonomy']))$species['regional_taxonomy']['related']=array_values(array_filter($species['regional_taxonomy']['related'],fn($r)=>in_array($r['id'],$visible,true)));unset($species);$aliases=array_filter($this->store()->speciesAliases(),fn($id)=>in_array($id,$visible,true));
         $clues=$this->store()->clues(false,$premium);
         foreach($clues as &$clue)$clue['species_ids']=array_values(array_intersect(array_unique(array_map(fn($id)=>$aliases[$id]??$id,$clue['species_ids'])),$visible));
+        $available=[];
+        foreach($result as $entry)foreach($entry['media'] as $pic)
+            if($pic['kind']==='image')$available[$pic['media_id']]=$entry['id'];
+        foreach($clues as &$clue){
+            $clue['photo_refs']=(object)array_filter($clue['photo_refs']??[],fn($id)=>in_array($available[$id]??null,$clue['species_ids'],true));
+        }
         unset($clue);
         return ['clues'=>$clues,'species_aliases'=>(object)$aliases,'taxonomy_basis'=>'Names generally follow Kew POWO (WCVP), with documented southern African exceptions. Eragrostis cylindriflora, E. rigidior and E. trichophora are kept separate following Fish et al. (2015). Unresolved names are marked.','format'=>'lowveld-field-guide','version'=>1,'generated_at'=>gmdate('c'),'publication_mode'=>$mode,'omitted'=>$omitted,'species'=>$result];
     }

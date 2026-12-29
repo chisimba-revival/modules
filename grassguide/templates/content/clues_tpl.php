@@ -20,5 +20,22 @@ foreach($s->all() as $row){
     if($row['state']==='archived'&&!$checked)continue;
     echo '<div><label><input type="checkbox" name="species_ids[]" value="'.$e($row['id']).'"'.($checked?' checked':'').'> '.$r->botanical($row['scientific_name']).' · '.$e($row['common_name']).($row['state']==='archived'?' · '.$t('archived'):'').'</label></div>';
 }
-echo '</div></details>'.$r->select('clue_state',$d,['draft','published','withdrawn'],false);
+echo '</div></details>';
+echo '<details class="chisimba-form-card" data-clue-gallery><summary>'.$t('clue_images').'</summary><p>'.$t('clue_image_help').'</p>';
+foreach((array)($d['photo_refs']??[]) as $slot=>$ref){
+    if(ctype_digit((string)$slot)&&is_string($ref))echo '<input type="hidden" name="photo_refs['.(int)$slot.']" value="'.$e($ref).'">';
+}
+$groups=$s->cluePhotos();
+foreach($s->all() as $row){
+    $key=$row['id'];
+    if($row['state']==='archived')continue;
+    echo '<section hidden data-clue-group="'.$e($key).'"><h3>'.$r->botanical($row['scientific_name']).'</h3>';
+    echo '<a class="button" target="_blank" rel="noopener" href="'.$e($this->uri(['action'=>'photos','id'=>$key],'grassguide')).'">'.$t('upload_photos').' ↗</a>';
+    foreach($groups[$key]??[] as $pic){
+        echo '<p><button type="button" data-clue-photo="'.$e($pic['id']).'"><img width="92" loading="lazy" referrerpolicy="no-referrer" data-thumb="'.$e($pic['image_url']).'" alt="'.$e($pic['alt_text']).'"> '.$t('clue_insert').'</button> '.$r->botanical($pic['caption']?:$pic['alt_text']).' · '.$e($pic['creator']).' · '.$e($pic['licence']).'</p>';
+    }
+    echo '</section>';
+}
+echo '</details>';
+echo $r->select('clue_state',$d,['draft','published','withdrawn'],false);
 echo '<div class="chisimba-form-actions">'.$r->button('save','check').$r->link('clues','list',['action'=>'clues']).'</div></form>';

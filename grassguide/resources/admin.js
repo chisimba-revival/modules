@@ -300,3 +300,37 @@ document.addEventListener('change', event => {
     const group = event.target.closest('.grass-clue-picker');
     if (group) group.parentElement.querySelector('[data-clue-count]').textContent = group.querySelectorAll('input:checked').length;
 });
+
+function showCluePhotos(gallery) {
+    if (!gallery?.open) return;
+    const selected = new Set(Array.from(gallery.closest('form').querySelectorAll('.grass-clue-picker input:checked'), box => box.value));
+    for (const group of gallery.querySelectorAll('[data-clue-group]')) {
+        group.hidden = !selected.has(group.dataset.clueGroup);
+        if (!group.hidden) for (const img of group.querySelectorAll('[data-thumb]')) {
+            img.src = img.dataset.thumb;
+            img.removeAttribute('data-thumb');
+        }
+    }
+}
+document.addEventListener('toggle', e => {
+    if (e.target.matches('[data-clue-gallery]')) showCluePhotos(e.target);
+}, true);
+document.addEventListener('change', e => {
+    if (e.target.closest('.grass-clue-picker')) showCluePhotos(document.querySelector('[data-clue-gallery]'));
+});
+document.addEventListener('click', e => {
+    const button = e.target.closest('[data-clue-photo]');
+    if (!button) return;
+    const gallery = button.closest('[data-clue-gallery]');
+    const body = button.form.elements.clue_body;
+    const slot = 1 + Math.max(0,...Array.from(gallery.querySelectorAll('input[type=hidden]'), i => Number(i.name.match(/\d+/)[0])));
+    const ref = document.createElement('input');
+    ref.type = 'hidden';
+    ref.name = 'photo_refs[' + slot + ']';
+    ref.value = button.dataset.cluePhoto;
+    gallery.append(ref);
+    const at = body.selectionEnd;
+    body.setRangeText('\n[Photo ' + slot + ']\n',at,at,'end');
+    body.dispatchEvent(new Event('input',{bubbles:true}));
+    body.focus();
+});

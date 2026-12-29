@@ -17,3 +17,10 @@ ggCheck(array_column($rights->appExport()['clues'],'id')===[$ids[2]],'No paid ar
 $service->saveClue($ids[1],['revision'=>2]+$input);
 ggCheck(array_column($rights->appExport()['clues'],'id')===[$ids[2],$ids[1]],'Original publication order retained');
 echo "PASS Clues access, links, editorial status and permanent first two.\n";
+$pic=$service->saveMedia($active[0]['id'],bin2hex(random_bytes(16)),['revision'=>'0','kind'=>'image','role'=>'other','state'=>'active','source_url'=>'https://example.org/new','image_url'=>'https://example.org/new.jpg','alt_text'=>'A glume','caption'=>'Labelled','creator'=>'Test','licence'=>'CC-BY-NC-4.0']);
+$illustrated=['revision'=>3,'clue_body'=>"Look\n[Photo 1]",'photo_refs'=>[1=>$pic['id']]]+$input;
+ggReject(fn()=>$service->saveClue($ids[1],['species_ids'=>[$active[1]['id']]]+$illustrated),'clue_image_invalid');
+$service->saveClue($ids[1],$illustrated);
+ggCheck((array)$rights->appExport('noncommercial')['clues'][1]['photo_refs']===[1=>$pic['id']],'Free image retained');
+ggCheck(!(array)$rights->appExport('commercial',true)['clues'][2]['photo_refs'],'NC image excluded');
+echo "PASS Clue images and rights.\n";
