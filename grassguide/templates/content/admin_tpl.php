@@ -4,6 +4,15 @@ $r=$this->getObject('grassguiderenderer','grassguide'); $s=$this->getObject('gra
 $e=[$r,'escape']; $t=fn($key)=>$e($r->text($key));
 $d=$grassInput ?? $grassRecord ?? [];
 $hidden=fn($key,$value)=>'<input type="hidden" name="'.$e($key).'" value="'.$e($value).'">';
+$regionFields=function()use($d,$t,$hidden){
+    $selected=$d['regions']??(isset($d['regions_form'])?[]:['lowveld']);
+    $html='<fieldset class="chisimba-form-card chisimba-form-card--wide"><legend>'.$t('guide_regions').'</legend>'.$hidden('regions_form','1');
+    foreach(['lowveld','escarpment'] as $region){
+        $checked=is_array($selected)&&in_array($region,$selected,true);
+        $html.='<div><label><input type="checkbox" name="regions[]" value="'.$region.'"'.($checked?' checked':'').'> '.$t('region_'.$region).'</label></div>';
+    }
+    return $html.'<p>'.$t('guide_regions_help').'</p></fieldset>';
+};
 $start=function($action,$id,$revision) use($hidden,$grassCsrf,$e) {
     return '<form class="chisimba-form chisimba-flow" method="post" enctype="multipart/form-data" data-grass-form action="'.$e($this->uri(['action'=>$action],'grassguide')).'">'.$hidden('id',$id).$hidden('revision',$revision).$hidden('csrf_token',$grassCsrf).'<p data-save-status role="status" aria-live="polite"></p>';
 };
@@ -74,7 +83,7 @@ if(in_array($grassView,['clue','clues'],true)) { include __DIR__.'/clues_tpl.php
     foreach (['state'=>'draft','taxonomy_review'=>'pending','ecology_review'=>'pending'] as $key=>$value) echo $hidden($key,$value);
     echo '<div class="chisimba-form-grid">';
     foreach (['genus'=>100,'epithet'=>100,'common_name'=>200] as $key=>$max) echo $r->field($key,$d,$max,in_array($key,['genus','epithet'],true));
-    echo '</div><div class="chisimba-form-actions">'.$r->button('add_species','plus').$r->link('cancel','arrow-left',['action'=>'index']).'</div></form></section>';
+    echo '</div>'.$regionFields().'<div class="chisimba-form-actions">'.$r->button('add_species','plus').$r->link('cancel','arrow-left',['action'=>'index']).'</div></form></section>';
 } elseif ($grassView==='edit') {
     $d=array_merge(['state'=>'draft','taxonomy_review'=>'pending','ecology_review'=>'pending','heads'=>[]],$d);
     echo '<h2>'.$t('edit').' — '.$r->botanical($grassRecord['scientific_name']).'</h2>';
@@ -95,7 +104,7 @@ if(in_array($grassView,['clue','clues'],true)) { include __DIR__.'/clues_tpl.php
     echo $start('save',$grassId,$d['revision'] ?? 0).'<p>'.$t('save_species_help').'</p>'.$saveActions();
     echo '<div class="chisimba-publishing-layout"><div class="chisimba-flow"><fieldset class="chisimba-form-card chisimba-form-card--wide"><legend>'.$t('identity').'</legend><div class="chisimba-form-grid">';
     foreach (['genus'=>100,'epithet'=>100,'authority'=>250,'common_name'=>200] as $key=>$max) echo $r->field($key,$d,$max,in_array($key,['genus','epithet'],true));
-    echo '</div>'.$r->field('other_names',$d,1500,false,true).$r->field('synonyms',$d,3000,false,true).'<p>'.$t('names_help').'</p>'.$saveActions().'</fieldset>';
+    echo '</div>'.$regionFields().$r->field('other_names',$d,1500,false,true).$r->field('synonyms',$d,3000,false,true).'<p>'.$t('names_help').'</p>'.$saveActions().'</fieldset>';
     echo '<fieldset class="chisimba-form-card chisimba-form-card--wide"><legend>'.$t('identification').'</legend>';
     echo $r->field('expert_guidance',$d,2000,false,true).'<p>'.$t('expert_guidance_help').'</p>';
     foreach (['key_features'=>2000,'diagnostic'=>12000,'description'=>12000,'similar'=>6000,'habitat'=>6000] as $key=>$max) echo $r->field($key,$d,$max,false,true);

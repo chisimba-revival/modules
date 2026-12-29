@@ -191,6 +191,7 @@ class grassguiderights extends ChisimbaObject
                 if($item['task']['decision']==='commercial_permission'&&!$item['stale'])$source=['provider'=>'permission','url'=>$item['source_url'],'licence'=>'permission','citation'=>$item['task']['public_credit']];
                 if($source)$out['sources'][$field]=array_intersect_key($source,array_flip(['provider','url','licence','citation','retrieved_at']));
             }
+            $out['regions']=$s['regions']??['lowveld'];
             if(($s['escape_category']??'')==='agricultural')$out['escape_category']='agricultural';
             $out['ecology_review']=$s['ecology_review'];
             $out['taxonomy_status']=$s['_taxonomy']['status']??'unresolved';

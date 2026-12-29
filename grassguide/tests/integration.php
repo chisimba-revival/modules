@@ -126,4 +126,18 @@ require __DIR__.'/app_messages.php';
 require __DIR__.'/commons.php';
 
 require __DIR__.'/clues.php';
+$regionalId=bin2hex(random_bytes(16));
+$regionalInput=['revision'=>0,'genus'=>'Merxmuellera','epithet'=>'drakensbergensis','state'=>'draft','taxonomy_review'=>'pending','ecology_review'=>'pending','regions_form'=>'1'];
+ggReject(fn()=>$service->save($regionalId,$regionalInput),'region_required');
+ggReject(fn()=>$service->save($regionalId,['regions'=>['unknown']]+$regionalInput),'invalid');
+$regional=$service->save($regionalId,['regions'=>['escarpment']]+$regionalInput);
+ggCheck($regional['regions']===['escarpment'],'Escarpment on first save');
+$regional=$service->save($regionalId,['revision'=>$regional['revision']]+array_diff_key($regionalInput,['regions_form'=>1]));
+ggCheck($regional['regions']===['escarpment'],'Old editor retains region');
+$regional=$service->save($regionalId,['regions'=>['lowveld','escarpment']]+$regional);
+foreach([false,true] as $paid){
+    $export=array_column($rights->appExport($paid?'commercial':'noncommercial',$paid)['species'],null,'id');
+    ggCheck($export[$regionalId]['regions']===['lowveld','escarpment']&&$export[$active[0]['id']]['regions']===['lowveld'],'Both regions and legacy Lowveld exported');
+}
+echo "PASS regional assignments and both editions.\n";
 ob_end_flush();
