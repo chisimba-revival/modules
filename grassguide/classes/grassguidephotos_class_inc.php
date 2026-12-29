@@ -65,10 +65,23 @@ class grassguidephotos extends ChisimbaObject
         }
     }
     public function mayStoreFiles(): bool { return $this->cameraWriting || $this->service()->allowed(); }
+    private function clueImage(string $id): ?array
+    {
+        foreach($this->store()->clues(true) as $clue)
+            if(isset($clue['attachments'][$id]))return $clue['attachments'][$id];
+        return null;
+    }
     public function mayDownloadFile($file,$resource): bool
     {
         $row=$this->store()->mediaOne((string)$resource);
-        if(!$row)return false;
+        if(!$row){
+            $image=$this->clueImage((string)$resource);
+            if(!$image||$image['_file_id']!==$file['id'])return false;
+            if($this->service()->allowed()||$this->premiumMedia===$resource)return true;
+            foreach($this->getObject('grassguiderights','grassguide')->publicExport()['clues'] as $clue)
+                if(in_array($resource,array_column($clue['images'],'media_id'),true))return true;
+            return false;
+        }
         $m=grassguideservice::unpack($row);
         if(($m['_file_id']??'')!==$file['id'])return false;
         if($this->service()->allowed()||$this->premiumMedia===$row['id'])return true;
@@ -80,7 +93,7 @@ class grassguidephotos extends ChisimbaObject
     }
     public function read(string $id): string
     {
-        $row=$this->store()->mediaOne($id);$m=$row?grassguideservice::unpack($row):[];
+        $row=$this->store()->mediaOne($id);$m=$row?grassguideservice::unpack($row):$this->clueImage($id);
         if(empty($m['_file_id']))throw new DomainException('missing');
         return $this->getObject('modulefilestore','filemanager')->readMedia('grassguide','grassguidephotos',$id,$m['_file_id']);
     }
@@ -88,6 +101,7 @@ class grassguidephotos extends ChisimbaObject
     {
         $bundle=$this->getObject('grassguiderights','grassguide')->premiumExport($key);
         $allowed=false;foreach($bundle['species'] as $species)foreach($species['media'] as $media)if(($media['premium_media_id']??'')===$id)$allowed=true;
+        foreach($bundle['clues'] as $clue)foreach($clue['images'] as $media)if(($media['premium_media_id']??'')===$id)$allowed=true;
         if(!$allowed)throw new DomainException('missing');
         $this->premiumMedia=$id;try{return $this->read($id);}finally{$this->premiumMedia=null;}
     }

@@ -163,11 +163,13 @@
         const formAction = new URL(form.action).searchParams.get('action');
         const article = form.elements.clue_html;
         if (article) {
+            const gallery = setupClueImages(article);
             const sync = () => {
                 const editor = window.ChisimbaEditor?.get(article.id);
-                if (editor?.initialized) article.value = editor.getContent();
+                if (editor?.initialized) article.value = gallery.content(editor);
             };
             article.addEventListener('input', sync);
+            form.addEventListener('formdata', event => gallery.append(event.formData));
             form.addEventListener('submit', sync, true);
         }
         const isUpload = formAction === 'uploadphotos';
@@ -310,44 +312,159 @@ document.addEventListener('change', event => {
     if (group) group.parentElement.querySelector('[data-clue-count]').textContent = group.querySelectorAll('input:checked').length;
 });
 
-function showCluePhotos(gallery) {
-    if (!gallery?.open) return;
-    const selected = new Set(Array.from(gallery.closest('form').querySelectorAll('.grass-clue-picker input:checked'), box => box.value));
-    for (const group of gallery.querySelectorAll('[data-clue-group]')) {
-        group.hidden = !selected.has(group.dataset.clueGroup);
-        if (!group.hidden) for (const img of group.querySelectorAll('[data-thumb]')) {
-            img.src = img.dataset.thumb;
-            img.removeAttribute('data-thumb');
+function setupClueImages(field) {
+    const form = field.form, dialog = form.querySelector('#clue-images');
+    const [library, refs] = JSON.parse(document.querySelector('#clue-library').textContent);
+    const chosen = [], uploads = new Map(), thumbs = new Map();
+    const find = selector => dialog.querySelector(selector);
+    const fileInput = find('input[type=file]'), grid = find('.clue-grid');
+    const allBoxes = [...form.querySelectorAll('.grass-clue-picker input[type=checkbox]')];
+    const boxes = () => allBoxes.filter(box=>box.checked);
+    const author = find('[data-author]'), licence = find('[data-license]');
+    const error = find('[role=alert]'), insert = find('[data-insert]');
+    const marker = /^\[(Photo|Gallery) ([1-9]\d{0,4}(?:,[1-9]\d{0,4})*)\]$/;
+    let next = Math.max(0,...Object.keys(refs)), mode, bookmark;
+    const editor = () => window.ChisimbaEditor?.get(field.id);
+    const image = url => {
+        const img = document.createElement('img');
+        img.referrerPolicy = 'no-referrer'; img.alt = ''; img.src = url;
+        return img;
+    };
+    function decorate(node) {
+        const match = marker.exec(node.textContent.trim());
+        if (!match) return;
+        node.dataset.clueMarker = match[0];
+        node.contentEditable = 'false';
+        node.style.cssText = 'padding:10px;background:#edf5ee;border-radius:10px';
+        node.textContent = match[1] === 'Gallery' ? '↔ Scrollable images' : 'Image';
+        node.append(document.createElement('br'));
+        for (const slot of match[2].split(',')) {
+            const url = thumbs.get(slot) || library[refs[slot]]?.[1];
+            if (!url) { node.append(' Image unavailable '); continue; }
+            const img = image(url);
+            img.style.cssText = 'width:130px;height:96px;object-fit:contain;margin:5px';
+            node.append(img);
         }
     }
-}
-document.addEventListener('toggle', e => {
-    if (e.target.matches('[data-clue-gallery]')) showCluePhotos(e.target);
-}, true);
-document.addEventListener('change', e => {
-    if (e.target.closest('.grass-clue-picker')) showCluePhotos(document.querySelector('[data-clue-gallery]'));
-});
-document.addEventListener('click', e => {
-    const button = e.target.closest('[data-clue-photo]');
-    if (!button) return;
-    const gallery = button.closest('[data-clue-gallery]');
-    const body = button.form.elements.clue_html;
-    const slot = 1 + Math.max(0,...Array.from(gallery.querySelectorAll('input[type=hidden]'), i => Number(i.name.match(/\d+/)[0])));
-    const ref = document.createElement('input');
-    ref.type = 'hidden';
-    ref.name = 'photo_refs[' + slot + ']';
-    ref.value = button.dataset.cluePhoto;
-    gallery.append(ref);
-    const marker = '<p>[Photo ' + slot + ']</p>';
-    const editor = window.ChisimbaEditor?.get(body.id);
-    if (editor?.initialized) {
-        editor.focus();
-        editor.insertContent(marker);
-        body.dispatchEvent(new Event('input',{bubbles:true}));
-        return;
+    const ready = setInterval(() => {
+        const ed = editor();
+        if (!field.isConnected) return clearInterval(ready);
+        if (!ed?.initialized) return;
+        clearInterval(ready);
+        ed.undoManager.ignore(()=>ed.getBody().querySelectorAll('p').forEach(decorate));
+    },100);
+    function tab(upload) {
+        find('[data-files]').hidden = !upload;
+        find('[data-library]').hidden = upload;
+        find('[data-upload]').setAttribute('aria-pressed',String(upload));
+        find('[data-browse]').setAttribute('aria-pressed',String(!upload));
     }
-    const at = body.selectionEnd;
-    body.setRangeText(marker,at,at,'end');
-    body.dispatchEvent(new Event('input',{bubbles:true}));
-    body.focus();
-});
+    function redraw() {
+        const list = find('[data-selected]');
+        list.replaceChildren();
+        grid.querySelectorAll('button').forEach(btn => btn.setAttribute('aria-pressed',String(chosen.some(c=>c.ref===btn.dataset.ref))));
+        chosen.forEach((item,i)=>{
+            const row = document.createElement('div'), remove = document.createElement('button');
+            row.append(String(i+1), image(item.url));
+            if (item.file) {
+                const caption = document.createElement('input'), target = document.createElement('select');
+                caption.placeholder = 'Caption (optional)'; caption.maxLength=1000; caption.value=item.caption;
+                caption.oninput=()=>{item.caption=caption.value;};
+                target.setAttribute('aria-label','Also add to species');
+                target.add(new Option('Clue only',''));
+                for(const box of [...boxes(),...allBoxes.filter(box=>!box.checked)]) target.add(new Option('Also add to '+box.parentElement.textContent.trim(), box.value));
+                target.value=item.species;target.onchange=()=>{item.species=target.value;};
+                row.append(caption,target);
+            }
+            remove.type='button'; remove.textContent='Remove';
+            remove.onclick=()=>{chosen.splice(i,1); if(item.file)URL.revokeObjectURL(item.url);redraw();};
+            row.append(remove);list.append(row);
+        });
+        insert.disabled=chosen.length < (mode==='Gallery'?2:1);
+        error.textContent=insert.disabled?(mode==='Gallery'?'Select two or more images in the order you want.':'Select an image.'):'';
+    }
+    find('[data-browse]').onclick=()=>tab(false);
+    find('[data-upload]').onclick=()=>tab(true);
+    find('[data-cancel]').onclick=()=>dialog.close();
+    dialog.onclose=()=>{for(const item of chosen)if(item.file)URL.revokeObjectURL(item.url);chosen.length=0;fileInput.value='';};
+    fileInput.onchange=()=>{
+        for(const file of fileInput.files)chosen.push({file,url:URL.createObjectURL(file),caption:'',species:''});
+        fileInput.value='';redraw();
+    };
+    for(const button of form.querySelectorAll('[data-mode]'))button.onclick=()=>{
+        const ed=editor();
+        if(!ed?.initialized)return;
+        bookmark=ed.selection.getBookmark(2,true);
+        mode=button.dataset.mode;
+        find('h2').textContent=button.textContent;
+        grid.replaceChildren();
+        const selected=new Set(boxes().map(box=>box.value));
+        for(const [ref,[species,url,label,credit,rights]] of Object.entries(library)){
+            if(species&&!selected.has(species))continue;
+            const tile=document.createElement('button');
+            tile.type='button';tile.dataset.ref=ref;tile.title=label;
+            tile.append(image(url),credit+' · '+rights);
+            tile.onclick=()=>{
+                const i=chosen.findIndex(item=>item.ref===ref);
+                if(i<0)chosen.push({ref,url});else chosen.splice(i,1);
+                redraw();
+            };
+            grid.append(tile);
+        }
+        find('[data-empty]').hidden=!!grid.childElementCount;
+        tab(false);redraw();dialog.showModal();
+    };
+    insert.onclick=()=>{
+        const ed=editor();
+        const files=chosen.filter(c=>c.file);
+        if(files.length&&!author.value.trim()){tab(true);error.textContent='Enter the photographer or creator.';return;}
+        const pending=[...activeSlots()].map(slot=>uploads.get(slot)).filter(Boolean).concat(files);
+        if(pending.length>10||pending.some(c=>c.file.size>10485760)||pending.reduce((n,c)=>n+c.file.size,0)>41943040){
+            error.textContent='Save up to 10 images at a time, 10 MB each and 40 MB total.';return;
+        }
+        const slots=chosen.map(item=>{
+            const slot=String(++next);
+            if(item.file) {
+                uploads.set(slot,{...item,creator:author.value.trim(),licence:licence.value});
+                const box=allBoxes.find(box=>box.value===item.species);
+                if(box&&!box.checked){box.checked=true;box.dispatchEvent(new Event('change',{bubbles:true}));}
+            }
+            else refs[slot]=item.ref;
+            thumbs.set(slot,item.url);
+            return slot;
+        });
+        chosen.length=0;dialog.close();
+        ed.focus();ed.selection.moveToBookmark(bookmark);
+        ed.undoManager.transact(()=>{
+            const lines=mode==='Gallery'?['[Gallery '+slots.join(',')+']']:slots.map(slot=>'[Photo '+slot+']');
+            ed.insertContent(lines.map(line=>'<p>'+line+'</p>').join('')+'<p><br></p>');
+            ed.getBody().querySelectorAll('p:not([data-clue-marker])').forEach(decorate);
+        });
+        field.dispatchEvent(new Event('input',{bubbles:true}));
+    };
+    function activeSlots(){
+        const slots=new Set();
+        for(const m of field.value.matchAll(/\[(?:Photo|Gallery) ([\d,]+)\]/g))for(const slot of m[1].split(','))slots.add(slot);
+        return slots;
+    }
+    return {
+        content(ed){
+            const copy=ed.getBody().cloneNode(true);
+            for(const node of copy.querySelectorAll('[data-clue-marker]')){
+                const p=document.createElement('p');p.textContent=node.dataset.clueMarker;node.replaceWith(p);
+            }
+            return ed.serializer.serialize(copy,{getInner:true});
+        },
+        append(data){
+            const ed=editor();
+            if(ed?.initialized){field.value=this.content(ed);data.set("clue_html",field.value);}
+            for(const slot of activeSlots()){
+                const item=uploads.get(slot);
+                if(item){
+                    data.append('clue_files['+slot+']',item.file);
+                    for(const key of ['creator','licence','caption','species'])data.append('clue_upload['+slot+']['+key+']',item[key]);
+                }else if(refs[slot])data.append('photo_refs['+slot+']',refs[slot]);
+            }
+        }
+    };
+}

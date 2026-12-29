@@ -213,7 +213,19 @@ class grassguiderights extends ChisimbaObject
         foreach($result as $entry)foreach($entry['media'] as $pic)
             if($pic['kind']==='image')$available[$pic['media_id']]=$entry['id'];
         foreach($clues as &$clue){
-            $clue['photo_refs']=(object)array_filter($clue['photo_refs']??[],fn($id)=>in_array($available[$id]??null,$clue['species_ids'],true));
+            $clue['images']=[];
+            foreach($clue['attachments']??[] as $ref=>$media){
+                $image=array_intersect_key($media,array_flip(['kind','image_url','source_url','creator','licence','caption','alt_text']));
+                $image['media_id']=$ref;
+                if($clue['number']>2)$image['premium_media_id']=$ref;
+                $clue['images'][]=$image;
+            }
+            $own=$clue['attachments']??[];
+            unset($clue['attachments']);
+            if(isset($clue['clue_html']))foreach($clue['galleries']??[] as $group){
+                $clue['clue_html']=str_replace('<p>[Gallery '.implode(',',$group).']</p>',implode('',array_map(fn($n)=>"<p>[Photo $n]</p>",$group)),$clue['clue_html']);
+            }
+            $clue['photo_refs']=(object)array_filter($clue['photo_refs']??[],fn($id)=>isset($own[$id])||in_array($available[$id]??null,$clue['species_ids'],true));
         }
         unset($clue);
         return ['clues'=>$clues,'species_aliases'=>(object)$aliases,'taxonomy_basis'=>'Names generally follow Kew POWO (WCVP), with documented southern African exceptions. Eragrostis cylindriflora, E. rigidior and E. trichophora are kept separate following Fish et al. (2015). Unresolved names are marked.','format'=>'lowveld-field-guide','version'=>1,'generated_at'=>gmdate('c'),'publication_mode'=>$mode,'omitted'=>$omitted,'species'=>$result];

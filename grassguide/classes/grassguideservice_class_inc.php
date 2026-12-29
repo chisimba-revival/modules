@@ -179,7 +179,7 @@ class grassguideservice extends ChisimbaObject
         $this->guard();
         return $this->store()->clues(true);
     }
-    public function saveClue(string $id,array $input): void
+    public function saveClue(string $id,array $input,array $uploads=[]): void
     {
         $this->guard();
         $revision=$this->identity($id,$input['revision']??'');
@@ -199,14 +199,65 @@ class grassguideservice extends ChisimbaObject
         }
         $data['species_ids']=array_values($data['species_ids']);
         $data['photo_refs']=[];
+        $data['attachments']=[];
+        $old=array_column($this->clues(),null,'id')[$id]['attachments']??[];
+        $data['galleries']=[];
+        $data['clue_body']=preg_replace_callback('/^\h*\[Gallery ([1-9][0-9]{0,4}(?:,[1-9][0-9]{0,4})+)\]\h*\r?$/m',function($match)use(&$data){
+            $slots=explode(',',$match[1]);
+            $data['galleries'][]=$slots;
+            return implode("\n",array_map(fn($slot)=>"[Photo $slot]",$slots));
+        },$data['clue_body']);
         preg_match_all('/^\h*\[Photo ([1-9][0-9]{0,4})\]\h*\r?$/m',$data['clue_body'],$matches);
-        foreach(array_unique($matches[1]) as $slot){
-            $ref=$input['photo_refs'][$slot]??null;
-            if(!is_string($ref)||!preg_match('/^[a-f0-9]{32}$/D',$ref)||!($pic=$this->mediaOne($ref))
-                ||$pic['kind']!=='image'||$pic['state']!=='active'||!in_array($pic['species_id'],$data['species_ids'],true))
-                throw new DomainException('clue_image_invalid');
-            $data['photo_refs'][$slot]=$ref;
+        $slots=array_unique($matches[1]);
+        $files=$this->getObject('modulefilestore','filemanager');
+        $created=[];$bySpecies=[];$total=0;
+        if(count($uploads)>10)throw new DomainException('photo_files');
+        try {
+            foreach($slots as $slot){
+                if(isset($uploads[$slot])){
+                    $bytes=$uploads[$slot];
+                    $total+=strlen($bytes);
+                    try{$type=@$files::mediaType($bytes);}catch(InvalidArgumentException $e){throw new DomainException('photo_files');}
+                    if($total>41943040||$type['category']!=='images')throw new DomainException('photo_files');
+                    $meta=$input['clue_upload'][$slot]??null;
+                    if(!is_array($meta))throw new DomainException('invalid');
+                    $species=grassguideinput::text($meta,'species',32);
+                    if($species!==''&&!in_array($species,$data['species_ids'],true))throw new DomainException('clue_image_invalid');
+                    $ref=bin2hex(random_bytes(16));
+                    $url=$this->uri(['action'=>'photo','id'=>$ref],'grassguide');
+                    $caption=grassguideinput::text($meta,'caption',1000);
+                    $media=grassguideinput::media(['kind'=>'image','role'=>'other','state'=>'active','source_url'=>$url,'image_url'=>$url,
+                        'creator'=>grassguideinput::text($meta,'creator',300,true),'caption'=>$caption,'alt_text'=>$caption?:$data['clue_title'],
+                        'licence'=>grassguideinput::choice($meta,'licence',['CC-BY-4.0','CC-BY-SA-4.0','CC0-1.0'],false),'audience'=>'everyone']);
+                    $media['_file_id']=$created[]=$files->storeMedia('grassguide','grassguidephotos',$bytes);
+                    if($species==='')$data['attachments'][$ref]=$media;
+                    else $bySpecies[$species][$ref]=$media;
+                }else{
+                    $ref=$input['photo_refs'][$slot]??null;
+                    if(!is_string($ref)||!preg_match('/^[a-f0-9]{32}$/D',$ref))throw new DomainException('clue_image_invalid');
+                    if(isset($old[$ref]))$data['attachments'][$ref]=$old[$ref];
+                    elseif(!($pic=$this->mediaOne($ref))||$pic['kind']!=='image'||$pic['state']!=='active'||!in_array($pic['species_id'],$data['species_ids'],true))
+                        throw new DomainException('clue_image_invalid');
+                }
+                $data['photo_refs'][$slot]=$ref;
+            }
+            $this->store()->transactionWithSavepoint(function()use($id,$revision,$data,$bySpecies){
+                foreach($bySpecies as $species=>$media){
+                    $row=$this->one($species);
+                    $this->store()->writePhotoBatch($species,(int)$row['revision'],$media,'add',$this->actor());
+                }
+                $this->store()->writeClue($id,$revision,$data,$this->actor());
+            });
+        }catch(Throwable $e){
+            $this->discardClueFiles($created);
+            throw $e;
         }
-        $this->store()->writeClue($id,$revision,$data,$this->actor());
+        $this->discardClueFiles(array_column(array_diff_key($old,$data['attachments']),'_file_id'));
+    }
+    private function discardClueFiles(array $ids): void
+    {
+        foreach($ids as $file)try{
+            $this->getObject('modulefilestore','filemanager')->discard('grassguide','grassguidephotos',$file);
+        }catch(Throwable $e){error_log('Clue image cleanup failed.');}
     }
 }

@@ -150,7 +150,15 @@ class grassguide extends controller
                 if (!$this->csrf()->consume('grassguide-admin',$this->param('csrf_token'))) { http_response_code(403); throw new DomainException('expired'); }
                 if ($action==='decideobservation') $service->decideObservation($input);
                 elseif ($action==='saveprojectnote') $this->getObject('grassguidepremium','grassguide')->saveProjectNote($id,$input);
-                elseif ($action==='saveclue') $service->saveClue($id,$input);
+                elseif ($action==='saveclue') {
+                    $uploads=[];$total=0;
+                    foreach($_FILES['clue_files']['tmp_name']??[] as $slot=>$tmp){
+                        if(!is_string($tmp)||!is_uploaded_file($tmp)||($_FILES['clue_files']['error'][$slot]??null)!==UPLOAD_ERR_OK
+                            ||filesize($tmp)>10485760||($total+=filesize($tmp))>41943040)throw new DomainException('photo_files');
+                        $uploads[$slot]=file_get_contents($tmp);
+                    }
+                    $service->saveClue($id,$input,$uploads);
+                }
                 elseif ($action==='savemessage') $this->getObject('appannouncements','announcements')->save('grassguide',$id,$input);
                 elseif ($action==='createpremiumkey') $record=$this->getObject('grassguidepremium','grassguide')->create($input);
                 elseif ($action==='revokepremiumkey') $this->getObject('grassguidepremium','grassguide')->revoke($input);

@@ -32,3 +32,17 @@ ggCheck(str_contains($article['clue_body'],'Width | 5 mm')&&str_contains($articl
 ggCheck(grassguidearticle::fromText("## Title\n- *Grass*")==='<h2>Title</h2><ul><li><em>Grass</em></li></ul>','Existing articles');
 ggReject(fn()=>$service->saveClue($ids[1],['clue_html'=>'<img src=x>']+$rich),'clue_use_picker');
 echo "PASS rich Clues, safe tables, legacy text and images.\n";
+$bytes=base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aV1EAAAAASUVORK5CYII=');
+$meta=['creator'=>'Test','licence'=>'CC-BY-4.0'];
+$gallery=['revision'=>5,'clue_html'=>'<p>Compare</p><p>[Gallery 1,2,3]</p>','clue_upload'=>[2=>$meta,3=>['species'=>$active[0]['id']]+$meta]]+$rich;
+$service->saveClue($ids[1],$gallery,[2=>$bytes,3=>$bytes]);
+$article=$rights->appExport('noncommercial')['clues'][1];
+$refs=(array)$article['photo_refs'];
+ggCheck(count($refs)===3&&count($article['images'])===1&&!str_contains(json_encode($article),'_file_id')&&str_contains($article['clue_html'],'[Photo 2]'),'Standalone and species photos');
+ggCheck($service->mediaOne($refs[3])['species_id']===$active[0]['id']&&$photos->read($refs[2])===$bytes,'Saved against correct species');
+$service->saveClue($ids[3],['revision'=>1,'clue_html'=>'<p>[Photo 2]</p>']+$gallery,[2=>$bytes]);
+$private=$rights->appExport('commercial',true)['clues'][0]['images'][0]['premium_media_id'];
+$user->admin=false;
+ggReject(fn()=>$photos->read($private),'not_found');
+$user->admin=true;
+echo "PASS mixed gallery and private image access.\n";
