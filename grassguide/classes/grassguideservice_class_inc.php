@@ -42,6 +42,7 @@ class grassguideservice extends ChisimbaObject
         $data=grassguideinput::species($input);
         $old=$this->one($id);
         $data['regions']=grassguideinput::regions($input,$old);
+        if($old && !array_key_exists('previous_accepted_name',$input) && $old['genus']===$data['genus'] && $old['epithet']===$data['epithet'])$data['previous_accepted_name']=$old['previous_accepted_name']??'';
         if($old && !array_key_exists('escape_category',$input))$data['escape_category']=$old['escape_category']??'';
         if($old && !array_key_exists('expert_guidance',$input))$data['expert_guidance']=$old['expert_guidance']??'';
         if(!empty($old['_merged_into']))throw new DomainException('conflict');

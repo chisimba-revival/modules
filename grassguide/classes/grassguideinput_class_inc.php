@@ -53,6 +53,9 @@ class grassguideinput extends ChisimbaObject
         }
         if (!preg_match('/^[A-Z][a-z]+$/D', $data['genus']) || !preg_match('/^[a-z][a-z-]+$/D', $data['epithet'])) throw new DomainException('invalid_name');
         if ($data['powo_id'] !== '' && !preg_match('/^urn:lsid:ipni\.org:names:[0-9]+-[0-9]+$/D', $data['powo_id'])) throw new DomainException('invalid_powo');
+        $previous=preg_replace('/\s+/u',' ',self::text($input,'previous_accepted_name',201));
+        if($previous!=='' && (!preg_match('/^[A-Z][a-z]+ [a-z][a-z-]+$/D',$previous) || $previous===$data['genus'].' '.$data['epithet']))throw new DomainException('invalid_previous_name');
+        $data['previous_accepted_name']=$previous;
         $data['escape_category']=self::choice($input,'escape_category',['agricultural']);
         $data['ecological_status'] = self::choice($input, 'ecological_status', self::ECOLOGY);
         $data['life_cycle'] = self::choice($input, 'life_cycle', self::LIFE);

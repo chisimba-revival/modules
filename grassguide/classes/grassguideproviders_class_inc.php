@@ -6,11 +6,13 @@ class grassguideproviders extends ChisimbaObject
     public const HOSTS=['grassbase'=>'zenodo.org','kew'=>'species-ws.data.kew.org','gbif'=>'api.gbif.org','wikipedia'=>'en.wikipedia.org','inaturalist'=>'api.inaturalist.org','commons'=>'commons.wikimedia.org'];
     public const MATCHING_VERSION=2;
     public function init() {}
-    /** Only names asserted by taxonomy providers, never free-text editorial synonyms. */
+    /** Curated previous name and taxonomy provider names, never free-text editorial synonyms. */
     public static function names(array $s): array
     {
         $names=[$s['scientific_name']];
         if(!empty($s['_taxonomy']['regional_treatment']))return $names;
+        $previous=$s['previous_accepted_name']??'';
+        if($previous!==$names[0] && preg_match('/^[A-Z][a-z]+ [a-z][a-z-]+$/D',$previous))$names[]=$previous;
         if(($s['_taxonomy']['status']??'')!=='accepted'||($s['_taxonomy']['accepted_name']??$s['scientific_name'])!==$s['scientific_name'])return $names;
         if(!empty($s['_taxonomy']['original_name']))$names[]=$s['_taxonomy']['original_name'];
         $names=array_merge($names,$s['_taxonomy']['verified_synonyms']??[]);

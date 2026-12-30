@@ -4175,6 +4175,31 @@
       },
       "archive_path": "descriptions/imp10748.htm",
       "match": "original"
+    },
+    "Adenochloa ecklonii": {
+      "fields": {
+        "description": "HABIT Perennial; caespitose. Butt sheaths pubescent; persistent and investing base of culm; with compacted dead sheaths, or fibrous dead sheaths. Culms slender; 15–80 cm long. Leaves mostly basal. Leaf-sheaths wider than blade at the collar. Ligule a ciliolate membrane. Leaf-blades linear, or lanceolate; (6–)10–20(–26) cm long; 3–8 mm wide. Leaf-blade surface pilose; sparsely hairy, or moderately hairy, or densely hairy; with capitate hairs and tubercle-based hairs. Leaf-blade apex acute, or acuminate, or attenuate.\n\nINFLORESCENCE Inflorescence a panicle.\n\nPanicle open; oblong, or ovate; 6–12(–18) cm long. Primary panicle branches ascending, or spreading. Panicle branches capillary; glabrous, or pilose; with clavellate hairs.\n\nSpikelets solitary. Fertile spikelets pedicelled.\n\nFERTILE SPIKELETS Spikelets comprising 1 basal sterile florets; 1 fertile florets; without rhachilla extension. Spikelets oblong; dorsally compressed; 1.5–3.5 mm long; falling entire.\n\nGLUMES Glumes similar; reaching apex of florets; thinner than fertile lemma. Lower glume oblong; 0.25–0.5 length of spikelet; membranous; without keels; 3 -veined. Lower glume apex lobed; 3 -fid. Upper glume oblong; 0.66 length of spikelet; membranous; purple; without keels; 5 -veined. Upper glume apex lobed; 3–5 -fid.\n\nFLORETS Basal sterile florets barren; without significant palea. Lemma of lower sterile floret similar to upper glume; oblong; 1 length of spikelet; membranous; 7 -veined; pilose; hairy above (tip); lobed; (3–)5 -fid. Fertile lemma oblong; dorsally compressed; coriaceous; pallid, or red (pink); without keel. Lemma margins involute. Lemma apex obtuse. Palea involute; coriaceous.\n\nDISTRIBUTION Africa: west tropical, west-central tropical, east tropical, southern tropical, and south.\n\nNOTES Paniceae. FTEA.",
+        "diagnostic": "HABIT Perennial; caespitose. Butt sheaths pubescent; persistent and investing base of culm; with compacted dead sheaths, or fibrous dead sheaths. Culms slender; 15–80 cm long. Leaves mostly basal. Leaf-sheaths wider than blade at the collar. Ligule a ciliolate membrane. Leaf-blades linear, or lanceolate; (6–)10–20(–26) cm long; 3–8 mm wide. Leaf-blade surface pilose; sparsely hairy, or moderately hairy, or densely hairy; with capitate hairs and tubercle-based hairs. Leaf-blade apex acute, or acuminate, or attenuate.\n\nINFLORESCENCE Inflorescence a panicle.\n\nPanicle open; oblong, or ovate; 6–12(–18) cm long. Primary panicle branches ascending, or spreading. Panicle branches capillary; glabrous, or pilose; with clavellate hairs.\n\nSpikelets solitary. Fertile spikelets pedicelled.\n\nFERTILE SPIKELETS Spikelets comprising 1 basal sterile florets; 1 fertile florets; without rhachilla extension. Spikelets oblong; dorsally compressed; 1.5–3.5 mm long; falling entire.\n\nGLUMES Glumes similar; reaching apex of florets; thinner than fertile lemma. Lower glume oblong; 0.25–0.5 length of spikelet; membranous; without keels; 3 -veined. Lower glume apex lobed; 3 -fid. Upper glume oblong; 0.66 length of spikelet; membranous; purple; without keels; 5 -veined. Upper glume apex lobed; 3–5 -fid.\n\nFLORETS Basal sterile florets barren; without significant palea. Lemma of lower sterile floret similar to upper glume; oblong; 1 length of spikelet; membranous; 7 -veined; pilose; hairy above (tip); lobed; (3–)5 -fid. Fertile lemma oblong; dorsally compressed; coriaceous; pallid, or red (pink); without keel. Lemma margins involute. Lemma apex obtuse. Palea involute; coriaceous.",
+        "heads": [
+          "open_panicle"
+        ],
+        "awns": "absent",
+        "trait_source": "Vorontsova et al. (2026), GrassBase, DOI 10.5281/zenodo.22302582; original descriptions Clayton et al. (2016). Source taxon: Panicum ecklonii; dataset accepted name: Adenochloa ecklonii; descriptions/imp06986.htm. Structured characters 213, 229, 260, 315 and 870. Awns refer to the fertile lemma. Source implicit/default states are retained; unrepresented character states remain unknown. https://doi.org/10.5281/zenodo.22302582",
+        "key_features": "Flower head: an open, spreading panicle; Flower-head length: 6–12(–18) cm.\nLigule at the leaf–stem junction: a membrane with a fringe of short hairs.\nFertile spikelets, excluding awns: 1.5–3.5 mm.\nLeaf-blade width: 3–8 mm."
+      },
+      "citation": "Vorontsova et al. (2026), GrassBase, DOI 10.5281/zenodo.22302582; original descriptions Clayton et al. (2016). Source taxon: Panicum ecklonii; dataset accepted name: Adenochloa ecklonii; descriptions/imp06986.htm.",
+      "original_name": "Panicum ecklonii",
+      "accepted_name": "Adenochloa ecklonii",
+      "worldfloraonline_id": "wfo-0001343252",
+      "characters": {
+        "synflorescence_typeOfInflorescenceAggregation": "1<i>",
+        "inflorescence_type": "1",
+        "panicle_type": "1",
+        "racemes_disposition": "NA",
+        "lemmaApex_presenceOfAwn": "1<i>"
+      },
+      "archive_path": "descriptions/imp06986.htm",
+      "match": "dataset_accepted_name"
     }
   },
   "unmatched": [

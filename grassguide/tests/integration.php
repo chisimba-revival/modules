@@ -130,7 +130,10 @@ $regionalId=bin2hex(random_bytes(16));
 $regionalInput=['revision'=>0,'genus'=>'Merxmuellera','epithet'=>'drakensbergensis','state'=>'draft','taxonomy_review'=>'pending','ecology_review'=>'pending','regions_form'=>'1'];
 ggReject(fn()=>$service->save($regionalId,$regionalInput),'region_required');
 ggReject(fn()=>$service->save($regionalId,['regions'=>['unknown']]+$regionalInput),'invalid');
-$regional=$service->save($regionalId,['regions'=>['escarpment']]+$regionalInput);
+ggReject(fn()=>$service->save($regionalId,['previous_accepted_name'=>'Invalid']+$regionalInput),'invalid_previous_name');
+$regional=$service->save($regionalId,['previous_accepted_name'=>'Oldgenus  fixture','regions'=>['escarpment']]+$regionalInput);
+ggCheck(grassguideproviders::names($regional)===['Merxmuellera drakensbergensis','Oldgenus fixture'],'Previous name available before Kew');
+ggCheck(count(grassguideproviders::names(['_taxonomy'=>['regional_treatment'=>true]]+$regional))===1,'Regional names protected');
 ggCheck($regional['regions']===['escarpment'],'Escarpment on first save');
 $regional=$service->save($regionalId,['revision'=>$regional['revision']]+array_diff_key($regionalInput,['regions_form'=>1]));
 ggCheck($regional['regions']===['escarpment'],'Old editor retains region');
@@ -140,4 +143,6 @@ foreach([false,true] as $paid){
     ggCheck($export[$regionalId]['regions']===['lowveld','escarpment']&&$export[$active[0]['id']]['regions']===['lowveld'],'Both regions and legacy Lowveld exported');
 }
 echo "PASS regional assignments and both editions.\n";
+$lookup=$GLOBALS["objects"]["grassguideproviders"]->fetch("grassbase",["scientific_name"=>"Adenochloa ecklonii"]);
+ggCheck($lookup["matched"]&&$lookup["identifier"]==="Panicum ecklonii"&&!empty($lookup["fields"]["key_features"]),"GrassBase synonym data for Adenochloa ecklonii");
 ob_end_flush();

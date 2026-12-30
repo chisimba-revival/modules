@@ -82,7 +82,7 @@ if(in_array($grassView,['clue','clues'],true)) { include __DIR__.'/clues_tpl.php
     echo '<section class="chisimba-form-card chisimba-form-card--wide chisimba-flow"><h2>'.$t('new_species').'</h2><p>'.$t('add_help').'</p>'.$start('save',$grassId,0);
     foreach (['state'=>'draft','taxonomy_review'=>'pending','ecology_review'=>'pending'] as $key=>$value) echo $hidden($key,$value);
     echo '<div class="chisimba-form-grid">';
-    foreach (['genus'=>100,'epithet'=>100,'common_name'=>200] as $key=>$max) echo $r->field($key,$d,$max,in_array($key,['genus','epithet'],true));
+    foreach (['genus'=>100,'epithet'=>100,'common_name'=>200,'previous_accepted_name'=>201] as $key=>$max) echo $r->field($key,$d,$max,in_array($key,['genus','epithet'],true));
     echo '</div>'.$regionFields().'<div class="chisimba-form-actions">'.$r->button('add_species','plus').$r->link('cancel','arrow-left',['action'=>'index']).'</div></form></section>';
 } elseif ($grassView==='edit') {
     $d=array_merge(['state'=>'draft','taxonomy_review'=>'pending','ecology_review'=>'pending','heads'=>[]],$d);
@@ -103,7 +103,7 @@ if(in_array($grassView,['clue','clues'],true)) { include __DIR__.'/clues_tpl.php
     $saveActions=fn()=>'<div class="chisimba-form-actions">'.$r->button('save_changes','save').'<span data-save-status role="status" aria-live="polite"></span></div>';
     echo $start('save',$grassId,$d['revision'] ?? 0).'<p>'.$t('save_species_help').'</p>'.$saveActions();
     echo '<div class="chisimba-publishing-layout"><div class="chisimba-flow"><fieldset class="chisimba-form-card chisimba-form-card--wide"><legend>'.$t('identity').'</legend><div class="chisimba-form-grid">';
-    foreach (['genus'=>100,'epithet'=>100,'authority'=>250,'common_name'=>200] as $key=>$max) echo $r->field($key,$d,$max,in_array($key,['genus','epithet'],true));
+    foreach (['genus'=>100,'epithet'=>100,'authority'=>250,'common_name'=>200,'previous_accepted_name'=>201] as $key=>$max) echo $r->field($key,$d,$max,in_array($key,['genus','epithet'],true));
     echo '</div>'.$regionFields().$r->field('other_names',$d,1500,false,true).$r->field('synonyms',$d,3000,false,true).'<p>'.$t('names_help').'</p>'.$saveActions().'</fieldset>';
     echo '<fieldset class="chisimba-form-card chisimba-form-card--wide"><legend>'.$t('identification').'</legend>';
     echo $r->field('expert_guidance',$d,2000,false,true).'<p>'.$t('expert_guidance_help').'</p>';
