@@ -36,6 +36,15 @@ class grassguideinput extends ChisimbaObject
         return $v;
     }
 
+    public static function regions(array $input,?array $old): array
+    {
+        // The original catalogue covered Lowveld. Preserve assignments on older forms.
+        $regions=$input['regions']??(isset($input['regions_form'])?[]:($old['regions']??['lowveld']));
+        if(!is_array($regions)||!$regions)throw new DomainException('region_required');
+        foreach($regions as $region)if(!in_array($region,['lowveld','escarpment'],true))throw new DomainException('invalid');
+        return array_values(array_unique($regions));
+    }
+
     public static function species(array $input): array
     {
         $data = [];

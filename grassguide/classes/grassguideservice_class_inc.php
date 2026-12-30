@@ -41,11 +41,7 @@ class grassguideservice extends ChisimbaObject
         $revision=$this->identity($id,$input['revision'] ?? '');
         $data=grassguideinput::species($input);
         $old=$this->one($id);
-        // The original catalogue covered Lowveld. Preserve assignments on older forms.
-        $regions=$input['regions']??(isset($input['regions_form'])?[]:($old['regions']??['lowveld']));
-        if(!is_array($regions)||!$regions)throw new DomainException('region_required');
-        foreach($regions as $region)if(!in_array($region,['lowveld','escarpment'],true))throw new DomainException('invalid');
-        $data['regions']=array_values(array_unique($regions));
+        $data['regions']=grassguideinput::regions($input,$old);
         if($old && !array_key_exists('escape_category',$input))$data['escape_category']=$old['escape_category']??'';
         if($old && !array_key_exists('expert_guidance',$input))$data['expert_guidance']=$old['expert_guidance']??'';
         if(!empty($old['_merged_into']))throw new DomainException('conflict');

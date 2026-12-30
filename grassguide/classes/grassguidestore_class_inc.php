@@ -290,15 +290,19 @@ class grassguidestore extends dbTable
         });
     }
     /** Species row lock serialises replacement with in-flight provider imports. */
-    public function writePhotoBatch(string $species,int $revision,array $media,string $mode,string $actor): array
+    public function writePhotoBatch(string $species,int $revision,array $media,string $mode,string $actor,?array $regions=null): array
     {
         $this->getObject('grassguiderights','grassguide');
-        return $this->transactionWithSavepoint(function() use($species,$revision,$media,$mode,$actor) {
+        return $this->transactionWithSavepoint(function() use($species,$revision,$media,$mode,$actor,$regions) {
             $row=$this->selectExactPrepared('SELECT * FROM tbl_grassguide_species WHERE id=? FOR UPDATE',[$species])[0]??null;
             if(!$row)throw new DomainException('missing');
             if((int)$row['revision']!==$revision)throw new DomainException('conflict');
             $data=json_decode($row['payload'],true,32,JSON_THROW_ON_ERROR);
             if($data['state']==='archived')throw new DomainException('missing');
+            if($regions!==null && $regions!==($data['regions']??['lowveld'])){
+                $data['regions']=$regions;
+                $data['_manual_fields']['regions']=true;
+            }
             foreach($media as $id=>$image)$this->writeMedia($species,$id,0,$image,$actor);
             if($mode==='replace_nc') {
                 foreach($this->mediaFor($species) as $old){

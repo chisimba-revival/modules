@@ -17,13 +17,18 @@ $user->admin=false;ggReject(fn()=>$photos->saveBatch($id,$in,[$png,$png]),'forbi
 ggReject(fn()=>$photos->saveBatch($id,$in,[$png,'<svg>bad</svg>']),'photo_files');
 ggReject(fn()=>$photos->saveBatch($id,$in,[$png,"\xff\xd8\xff\xe0".str_repeat('x',50)]),'photo_files');
 ggCheck($service->mediaOne($nc['id'])['state']==='active','Invalid batch does not archive');
+ggReject(fn()=>$photos->saveBatch($id,['regions_form'=>'1']+$in,[$png,$png]),'region_required');
+ggReject(fn()=>$photos->saveBatch($id,['regions'=>['bad']]+$in,[$png,$png]),'invalid');
+$in['regions']=['escarpment'];
 // Fail after files are stored and after the first media mutation. Rollback includes archival and policy.
 $store->executeExactPrepared("CREATE TRIGGER grassguide_fail_photo BEFORE INSERT ON tbl_grassguide_audit FOR EACH ROW BEGIN IF NEW.action='species_saved' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='fixture'; END IF; END");
 $failed=false;try{$photos->saveBatch($id,$in,[$png,$png]);}catch(Throwable $e){$failed=true;}
 $store->executeExactPrepared('DROP TRIGGER grassguide_fail_photo');
 ggCheck($failed&&count($service->mediaFor($id))===2&&$service->mediaOne($nc['id'])['state']==='active','Batch rolls back media and archive');
 ggCheck(!$store->selectExactPrepared('SELECT id FROM tbl_files')&&!glob('/photo-store/moduleassets/grassguide/*'),'Unlinked stored files compensated');
+ggCheck(($service->one($id)['regions']??['lowveld'])===['lowveld'],'Failed upload preserves region');
 $species=$photos->saveBatch($id,$in,[$png,$png]);
+ggCheck($species['regions']===['escarpment'],'Photo batch saves Escarpment only');
 $report=array_column($photos->report(),null,'id');$reported=$report[$id];
 ggCheck($reported['active']===2&&$reported['inactive']===0&&$reported['blocked']&&$reported['nc']===0&&$reported['licences']===['CC-BY-4.0'=>['active'=>2]],'Upload report counts actual files and saved licences, excluding linked/imported media');
 $user->admin=false;ggReject(fn()=>$photos->report(),'forbidden');$user->admin=true;
@@ -42,6 +47,7 @@ $c=new grassguide();$tpl=$c->dispatch();ob_start();$c->render($tpl);$photoEdit=o
 ggCheck(str_contains($photoEdit,'name="photo_scope" value="mine"')&&str_contains($photoEdit,'name="caption"'),'Caption editor keeps gallery context');
 $_GET=['action'=>'photos','id'=>$id,'photo_scope'=>'mine'];
 $c=new grassguide();$tpl=$c->dispatch();ob_start();$c->render($tpl);$uploadPage=ob_get_clean();
+ggCheck(str_contains($uploadPage,'value="escarpment" checked')&&!str_contains($uploadPage,'value="lowveld" checked'),'Upload shows saved regions');
 ggCheck(str_contains($uploadPage,'name="photo_scope" value="mine"')&&str_contains($uploadPage,'action=photoreport'),'Upload retains gallery route');
 $_GET=['action'=>'photoreport'];
 $user->admin=false;$c=new grassguide();ggCheck($c->dispatch()==='denied_tpl.php','Report route rejects non-administrators');$user->admin=true;$_GET=[];http_response_code(200);
