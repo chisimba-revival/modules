@@ -4,6 +4,12 @@ $r=$this->getObject('grassguiderenderer','grassguide'); $s=$this->getObject('gra
 $e=[$r,'escape']; $t=fn($key)=>$e($r->text($key));
 $d=$grassInput ?? $grassRecord ?? [];
 $hidden=fn($key,$value)=>'<input type="hidden" name="'.$e($key).'" value="'.$e($value).'">';
+$originKey=fn($row)=>empty($row['source_key'])?'origin_manual':'origin_seed';
+$originBadge=function($row)use($originKey,$t){
+    $key=$originKey($row);
+    $icon=$this->getObject('iconservice','ui')->render($key==='origin_manual'?'plus':'list',['decorative'=>true]);
+    return '<small class="chisimba-cluster">'.$icon.$t($key).'</small>';
+};
 $regionFields=function()use($d,$t,$hidden){
     $selected=$d['regions']??(isset($d['regions_form'])?[]:['lowveld']);
     $html='<fieldset class="chisimba-form-card chisimba-form-card--wide"><legend>'.$t('guide_regions').'</legend>'.$hidden('regions_form','1');
@@ -40,8 +46,10 @@ if(in_array($grassView,['clue','clues'],true)) { include __DIR__.'/clues_tpl.php
 } elseif ($grassView==='index') {
     $all=$s->all(); $query=$this->getParam('q',''); $query=is_string($query)?mb_substr(trim($query),0,200):'';
     $filter=$this->getParam('state','active'); $filter=is_string($filter)?$filter:'';
-    $rows=array_filter($all,fn($row)=>($filter==='' || ($filter==='active'?$row['state']!=='archived':$row['state']===$filter)) && ($query==='' || mb_stripos(implode(' ',[$row['scientific_name'],$row['common_name'],$row['other_names'],$row['synonyms']]),$query)!==false));
-    echo '<form class="chisimba-form chisimba-form-actions" method="get" action="'.$e($this->uri([],'grassguide')).'">'.$hidden('module','grassguide').$r->field('q',['q'=>$query],200).$r->select('state',['state'=>$filter],['active','draft','reviewed','archived'],true,false,'all_states').$r->button('search','search').'</form>';
+    $origin=$this->getParam('origin','');
+    if(!in_array($origin,['origin_seed','origin_manual'],true))$origin='';
+    $rows=array_filter($all,fn($row)=>($origin==='' || $originKey($row)===$origin) && ($filter==='' || ($filter==='active'?$row['state']!=='archived':$row['state']===$filter)) && ($query==='' || mb_stripos(implode(' ',[$row['scientific_name'],$row['common_name'],$row['other_names'],$row['synonyms']]),$query)!==false));
+    echo '<form class="chisimba-form chisimba-form-actions" method="get" action="'.$e($this->uri([],'grassguide')).'">'.$hidden('module','grassguide').$r->field('q',['q'=>$query],200).$r->select('state',['state'=>$filter],['active','draft','reviewed','archived'],true,false,'all_states').$r->select('origin',['origin'=>$origin],['origin_seed','origin_manual'],true,false,'origin_all').$r->button('search','search').'</form>';
     echo '<p>'.sprintf($t('count'),count($rows),count($all)).'</p>';
     if($this->getObject('grassguidestore','grassguide')->checkedSpeciesIds($s->actor()) && $this->getObject('grassguidepremium','grassguide')->entitlement($s->actor())['premium']){
         echo '<div class="chisimba-form-actions">'.$r->link('my_checklist','download',['action'=>'mychecklist']).$r->link('my_projects','list',['action'=>'projects']).'</div>';
@@ -53,7 +61,7 @@ if(in_array($grassView,['clue','clues'],true)) { include __DIR__.'/clues_tpl.php
         $thumbnail=$thumbnails[$row['id']];$photo=$thumbnail['image'];
         $label=sprintf($r->text('inat_species_link'),$row['scientific_name']);
         $preview='<a href="'.$e($thumbnail['url']).'" target="_blank" rel="noopener noreferrer" aria-label="'.$e($label).'" title="'.$e($label).'">'.($photo?'<img src="'.$e($photo['image_url']).'" width="64" loading="lazy" alt="'.$e($row['scientific_name']).'" referrerpolicy="no-referrer">':$this->getObject('iconservice','ui')->render('image',['decorative'=>true]).'<span>'.$t('missing_photo').'</span>').'</a>';
-        echo '<article class="chisimba-form-card chisimba-form-card--wide chisimba-flow"><div class="chisimba-cluster">'.$preview.'<h2>'.$r->botanical($row['scientific_name']).'</h2></div><p>'.$e($row['common_name']).'</p><p>'.$t($row['state']).' · '.$e($row['ecological_status']).'</p><div class="chisimba-cluster">'.$r->link('edit','pencil',['action'=>'edit','id'=>$row['id']]).$r->link($row['state']==='archived'?'restore_species':'remove_species',$row['state']==='archived'?'rotate-ccw':'archive',['action'=>'membership','id'=>$row['id']]).'</div></article>';
+        echo '<article class="chisimba-form-card chisimba-form-card--wide chisimba-flow"><div class="chisimba-cluster">'.$preview.'<h2>'.$r->botanical($row['scientific_name']).'</h2>'.$originBadge($row).'</div><p>'.$e($row['common_name']).'</p><p>'.$t($row['state']).' · '.$e($row['ecological_status']).'</p><div class="chisimba-cluster">'.$r->link('edit','pencil',['action'=>'edit','id'=>$row['id']]).$r->link($row['state']==='archived'?'restore_species':'remove_species',$row['state']==='archived'?'rotate-ccw':'archive',['action'=>'membership','id'=>$row['id']]).'</div></article>';
     }
     echo '</div>';
 } elseif ($grassView==='setup') {
@@ -86,7 +94,7 @@ if(in_array($grassView,['clue','clues'],true)) { include __DIR__.'/clues_tpl.php
     echo '</div>'.$regionFields().'<div class="chisimba-form-actions">'.$r->button('add_species','plus').$r->link('cancel','arrow-left',['action'=>'index']).'</div></form></section>';
 } elseif ($grassView==='edit') {
     $d=array_merge(['state'=>'draft','taxonomy_review'=>'pending','ecology_review'=>'pending','heads'=>[]],$d);
-    echo '<h2>'.$t('edit').' — '.$r->botanical($grassRecord['scientific_name']).'</h2>';
+    echo '<h2>'.$t('edit').' — '.$r->botanical($grassRecord['scientific_name']).'</h2>'.$originBadge($grassRecord);
     if($grassRecord)echo '<div class="chisimba-form-actions">'.($grassRecord['state']==='archived'?'':$r->link('upload_photos','upload',['action'=>'photos','id'=>$grassId]+$photoNav)).$r->link('photo_mine','image',['action'=>'photoreport','species_id'=>$grassId]+$photoNav).'</div>';
     $taxonomy=$grassRecord['_taxonomy']??[];
     if(!empty($d['_merged_into']))echo '<p class="chisimba-notice">'.$t('merged_name').' '.$r->link('edit','pencil',['action'=>'edit','id'=>$d['_merged_into']]).'</p>';
