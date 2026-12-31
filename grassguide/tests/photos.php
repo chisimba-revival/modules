@@ -34,6 +34,7 @@ ggCheck($reported['active']===2&&$reported['inactive']===0&&$reported['blocked']
 $user->admin=false;ggReject(fn()=>$photos->report(),'forbidden');$user->admin=true;
 $_GET=['action'=>'photoreport'];$_POST=[];$_SERVER['REQUEST_METHOD']='GET';$c=new grassguide();$tpl=$c->dispatch();ob_start();$c->render($tpl);$reportHtml=ob_get_clean();
 ggCheck(str_contains($reportHtml,'Uploadus')&&str_contains($reportHtml,'action=photos')&&str_contains($reportHtml,$id)&&str_contains($reportHtml,'CC-BY-4.0')&&str_contains($reportHtml,'Off — blocked')&&!preg_match('/mod_grassguide_[a-z_]+/',$reportHtml),'Report renders registered text, saved licence, NC flag and direct upload link');
+ggCheck(str_contains($reportHtml,count($report).' species; 1 species ('.round(100/count($report),1).'%) with local photos'),'Two active uploads count as one covered species');
 ggCheck(count($report)===count($service->all())&&str_contains($reportHtml,'0 active'),'Include species without uploads');
 $_GET=['action'=>'photoreport','species_id'=>$id,'photo_scope'=>'mine'];
 $c=new grassguide();$tpl=$c->dispatch();ob_start();$c->render($tpl);$gallery=ob_get_clean();

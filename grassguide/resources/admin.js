@@ -9,16 +9,23 @@
         const count = document.querySelector('[data-photo-results]');
         const update = () => {
             const query = search.value.trim().toLowerCase();
-            let shown = 0;
+            let shown = 0, covered = 0;
             for (const row of rows) {
                 const {photoRow, active, nc} = row.dataset;
                 row.hidden = !photoRow.toLowerCase().includes(query)
                     || (filter.value === 'photo_missing' && Number(active) > 0)
                     || (filter.value === 'photo_existing' && Number(active) === 0)
                     || (filter.value === 'photo_nc' && Number(nc) === 0);
-                if (!row.hidden) shown++;
+                if (!row.hidden) {
+                    shown++;
+                    if (Number(active) > 0) covered++;
+                }
             }
             count.textContent = count.dataset.photoResults.replace('%d', shown);
+            if (count.dataset.coverage) {
+                const percent = shown ? Math.round(1000 * covered / shown) / 10 : 0;
+                count.textContent += '; ' + count.dataset.coverage.replace('%d', covered).replace('%s', percent).replace('%%', '%');
+            }
         };
         search.oninput = filter.onchange = update;
         filters.hidden = false;

@@ -37,7 +37,10 @@ echo '<section class="chisimba-form-card chisimba-form-card--wide chisimba-flow"
 echo '<div class="chisimba-form-actions">'.$toggle.'</div>';
 echo '<div class="chisimba-form-grid" data-photo-filters hidden><label>'.$t('photo_search').'<input type="search"></label><label>'.$t('report_uploads').'<select>';
 foreach(['photo_list','photo_missing','photo_existing','photo_nc'] as $key)echo '<option value="'.$key.'">'.$t($key).'</option>';
-echo '</select></label></div><p role="status" data-photo-results="'.$t('photo_results').'">'.sprintf($t('photo_results'),count($rows)).'</p>';
+$total=count($rows);
+$covered=count(array_filter($rows,fn($row)=>$row['active']>0));
+$percent=$total?round(100*$covered/$total,1):0;
+echo '</select></label></div><p role="status" data-photo-results="'.$t('photo_results').'" data-coverage="'.$t('photo_coverage').'">'.sprintf($t('photo_results'),$total).'; '.sprintf($t('photo_coverage'),$covered,$percent).'</p>';
 echo '<div class="chisimba-table-wrap"><table class="chisimba-table"><thead><tr>';
 foreach(['report_species','report_uploads','upload_photos','report_nc_active','report_nc_imports','report_licences'] as $key)echo '<th scope="col">'.$t($key).'</th>';
 echo '</tr></thead><tbody>';

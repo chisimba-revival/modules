@@ -28,6 +28,7 @@ function fixture(scope = "") {
     runInNewContext(source, {
         URL,FormData,Blob,
         document:{
+            addEventListener(){},
             getElementById:()=>({dataset:{uploadBusy:'Uploading and saving',unsaved:'Unsaved',failed:'Failed',uploadInvalid:'Check fields'}}),
             querySelectorAll:selector=>selector==='[data-grass-form]'?[form]:selector.includes('csrf_token')?[elements.csrf_token]:[]
         },
@@ -81,4 +82,20 @@ test('photo workspace uploads return to the chosen gallery, without an editor fr
         assert.equal(url.searchParams.get('photo_scope'),scope);
         assert.equal(url.hash,'');
     }
+});
+
+test('Photo coverage counts visible species once, including empty searches',()=>{
+    const search={value:''}, filter={value:'photo_list'};
+    const filters={querySelector:key=>key==='input'?search:filter};
+    const rows=['2','0','0'].map((active,i)=>({dataset:{active,photoRow:'Grass '+i,nc:'0'}}));
+    const count={dataset:{photoResults:'%d species',coverage:'%d species (%s%%) with local photos'}};
+    runInNewContext(source,{document:{
+        addEventListener(){},getElementById:()=>({dataset:{}}),querySelector:()=>count,
+        querySelectorAll:key=>key==='[data-photo-filters]'?[filters]:key==='[data-photo-row]'?rows:[]
+    },window:{addEventListener(){}}});
+    assert.equal(count.textContent,'3 species; 1 species (33.3%) with local photos');
+    filter.value='photo_existing';filter.onchange();
+    assert.equal(count.textContent,'1 species; 1 species (100%) with local photos');
+    search.value='other';search.oninput();
+    assert.equal(count.textContent,'0 species; 0 species (0%) with local photos');
 });
