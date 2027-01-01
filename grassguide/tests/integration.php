@@ -68,6 +68,15 @@ $store->executeExactPrepared('DROP TRIGGER grassguide_fail_audit');
 ggCheck($failed && $service->one($complete['id'])===$before,'Audit failure rolls back content');
 ggCheck(count($service->export()['species'])===179,'Editorial export count');
 ggCheck(count($service->history($complete['id']))>=5,'Audit history');
+foreach([[[],'pending'],[['status'=>'unresolved'],'pending'],[['status'=>'unresolved','checked_at'=>'2027-01-01'],'unresolved'],[['version'=>'old'],'unresolved'],[['status'=>'accepted'],'accepted'],[['status'=>'accepted','regional_treatment'=>['note'=>'Local']],'regional']] as [$taxonomyCase,$expected]){
+    ggCheck(grassguideservice::taxonStatus(['_taxonomy'=>$taxonomyCase])==='taxon_'.$expected,'Taxon filter '.$expected);
+}
+$_GET=['action'=>'index','origin'=>'origin_seed','q'=>'Eragrostis','taxon_filter'=>'taxon_unresolved'];$_POST=[];$_SERVER['REQUEST_METHOD']='GET';
+$c=new grassguide();$template=$c->dispatch();ob_start();$c->render($template);$filtered=ob_get_clean();
+ggCheck(str_contains($filtered,'value="taxon_unresolved" selected>Unresolved')&&substr_count($filtered,'<article')===1&&str_contains($filtered,'heterostachya'),'Only unresolved seed name matches');
+$_GET['taxon_filter']='taxon_accepted';
+$c=new grassguide();$template=$c->dispatch();ob_start();$c->render($template);$filtered=ob_get_clean();
+ggCheck(str_contains($filtered,'<article')&&str_contains($filtered,'Eragrostis')&&!str_contains($filtered,'heterostachya')&&!str_contains($filtered,'Andropogon'),'Accepted filter combines with search and origin');
 // Controller origin/method checks exercise the real CSRF service.
 $_GET=['action'=>'import']; $_POST=[]; $_SERVER['REQUEST_METHOD']='GET'; http_response_code(200);
 $c=new grassguide(); $c->dispatch(); ggCheck(http_response_code()===405 && count($service->all())===179,'GET mutation denied');

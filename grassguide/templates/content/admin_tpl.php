@@ -48,8 +48,12 @@ if(in_array($grassView,['clue','clues'],true)) { include __DIR__.'/clues_tpl.php
     $filter=$this->getParam('state','active'); $filter=is_string($filter)?$filter:'';
     $origin=$this->getParam('origin','');
     if(!in_array($origin,['origin_seed','origin_manual'],true))$origin='';
-    $rows=array_filter($all,fn($row)=>($origin==='' || $originKey($row)===$origin) && ($filter==='' || ($filter==='active'?$row['state']!=='archived':$row['state']===$filter)) && ($query==='' || mb_stripos(implode(' ',[$row['scientific_name'],$row['common_name'],$row['other_names'],$row['synonyms']]),$query)!==false));
-    echo '<form class="chisimba-form chisimba-form-actions" method="get" action="'.$e($this->uri([],'grassguide')).'">'.$hidden('module','grassguide').$r->field('q',['q'=>$query],200).$r->select('state',['state'=>$filter],['active','draft','reviewed','archived'],true,false,'all_states').$r->select('origin',['origin'=>$origin],['origin_seed','origin_manual'],true,false,'origin_all').$r->button('search','search').'</form>';
+    $taxonOptions=['taxon_accepted','taxon_unresolved','taxon_pending','taxon_regional'];
+    $taxon=$this->getParam('taxon_filter','');
+    if(!in_array($taxon,$taxonOptions,true))$taxon='';
+    $rows=array_filter($all,fn($row)=>($taxon==='' || grassguideservice::taxonStatus($row)===$taxon)
+        && ($origin==='' || $originKey($row)===$origin) && ($filter==='' || ($filter==='active'?$row['state']!=='archived':$row['state']===$filter)) && ($query==='' || mb_stripos(implode(' ',[$row['scientific_name'],$row['common_name'],$row['other_names'],$row['synonyms']]),$query)!==false));
+    echo '<form class="chisimba-form chisimba-form-actions" method="get" action="'.$e($this->uri([],'grassguide')).'">'.$hidden('module','grassguide').$r->field('q',['q'=>$query],200).$r->select('state',['state'=>$filter],['active','draft','reviewed','archived'],true,false,'all_states').$r->select('origin',['origin'=>$origin],['origin_seed','origin_manual'],true,false,'origin_all').$r->select('taxon_filter',['taxon_filter'=>$taxon],$taxonOptions,true,false,'taxon_all').$r->button('search','search').'</form>';
     echo '<p>'.sprintf($t('count'),count($rows),count($all)).'</p>';
     if($this->getObject('grassguidestore','grassguide')->checkedSpeciesIds($s->actor()) && $this->getObject('grassguidepremium','grassguide')->entitlement($s->actor())['premium']){
         echo '<div class="chisimba-form-actions">'.$r->link('my_checklist','download',['action'=>'mychecklist']).$r->link('my_projects','list',['action'=>'projects']).'</div>';
@@ -97,10 +101,11 @@ if(in_array($grassView,['clue','clues'],true)) { include __DIR__.'/clues_tpl.php
     echo '<h2>'.$t('edit').' — '.$r->botanical($grassRecord['scientific_name']).'</h2>'.$originBadge($grassRecord);
     if($grassRecord)echo '<div class="chisimba-form-actions">'.($grassRecord['state']==='archived'?'':$r->link('upload_photos','upload',['action'=>'photos','id'=>$grassId]+$photoNav)).$r->link('photo_mine','image',['action'=>'photoreport','species_id'=>$grassId]+$photoNav).'</div>';
     $taxonomy=$grassRecord['_taxonomy']??[];
+    $taxonStatus=grassguideservice::taxonStatus($grassRecord??[]);
     if(!empty($d['_merged_into']))echo '<p class="chisimba-notice">'.$t('merged_name').' '.$r->link('edit','pencil',['action'=>'edit','id'=>$d['_merged_into']]).'</p>';
-    elseif(!empty($taxonomy['regional_treatment'])){echo '<p class="chisimba-notice">'.$r->botanical($taxonomy['regional_treatment']['note']).'</p>';}
-    elseif(($taxonomy['status']??'')!=='accepted'){
-        $checked=!empty($taxonomy['checked_at'])||!empty($taxonomy['version']);
+    elseif($taxonStatus==='taxon_regional'){echo '<p class="chisimba-notice">'.$r->botanical($taxonomy['regional_treatment']['note']).'</p>';}
+    elseif($taxonStatus!=='taxon_accepted'){
+        $checked=$taxonStatus==='taxon_unresolved';
         echo '<p class="chisimba-notice" role="status">'.$t($checked?'unresolved_name':'name_check_pending').'</p>';
     }
     if($grassRecord) {

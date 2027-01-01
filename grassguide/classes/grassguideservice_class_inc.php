@@ -10,6 +10,14 @@ class grassguideservice extends ChisimbaObject
     private function store() { return $this->getObject('grassguidestore','grassguide'); }
     public function actor(): string { return (string)$this->getObject('user','security')->userId(); }
     public static function unpack(array $row): array { return array_merge(json_decode($row['payload'],true,32,JSON_THROW_ON_ERROR),array_diff_key($row,['payload'=>true])); }
+    public static function taxonStatus(array $row): string
+    {
+        $taxonomy=$row['_taxonomy']??[];
+        if(!empty($taxonomy['regional_treatment']))return 'taxon_regional';
+        if(($taxonomy['status']??'')==='accepted')return 'taxon_accepted';
+        return !empty($taxonomy['checked_at'])||!empty($taxonomy['version'])
+            ?'taxon_unresolved':'taxon_pending';
+    }
     public function all(): array { $this->guard(); return array_map([self::class,'unpack'],$this->store()->all()); }
     /** One media scan and one cached-mapping scan, independent of catalogue size. */
     public function catalogueImages(array $species): array
